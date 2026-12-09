@@ -80,7 +80,7 @@ function welcome() {
   } else {
     body = `<div class="center" style="padding-top:12vh">${ring(1, { size: 130, label: '<div style="font-size:40px">✓</div>' })}
       <h1 style="margin-top:20px">Tout est prêt${d.name ? `, ${esc(d.name)}` : ""} !</h1>
-      <p class="muted">Pour des protocoles vraiment adaptés, commencez par le test de mobilité (12 min).</p></div>`;
+      <p class="muted">Pour des protocoles vraiment adaptés, commencez par le test de mobilité (10 min).</p></div>`;
     cta = "Faire le test de mobilité";
   }
   root.innerHTML = `<div class="screen full">
@@ -161,7 +161,7 @@ function home() {
       <div><div class="xs muted">Cette semaine</div><b style="font-size:18px">${fmtHours(week)}</b></div>
       <div class="row" style="gap:6px">${days.map((l, i) => { const s = E.secondsBetween(ws + i * 864e5, ws + (i + 1) * 864e5); return `<div class="center"><div style="width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:11px;background:${s ? "var(--accent)" : "var(--card2)"}">${s ? "✓" : l}</div></div>`; }).join("")}</div>
     </div>
-    ${testDue ? `<div class="card row tap" data-a="test" style="margin-top:12px;background:linear-gradient(120deg,#22305e,#1a1e27)"><div class="grow"><b>${test ? "Il est temps de refaire votre test" : "Révélez votre score de mobilité"}</b><div class="small muted">${test ? "Plus de 30 jours depuis le dernier test" : "12 min · 6 zones · adapte tous vos protocoles"}</div></div><span class="badge accent">Test</span></div>` : ""}
+    ${testDue ? `<div class="card row tap" data-a="test" style="margin-top:12px;background:linear-gradient(120deg,#22305e,#1a1e27)"><div class="grow"><b>${test ? "Il est temps de refaire votre test" : "Révélez votre score de mobilité"}</b><div class="small muted">${test ? "Plus de 30 jours depuis le dernier test" : "10 min · 5 zones · adapte tous vos protocoles"}</div></div><span class="badge accent">Test</span></div>` : ""}
     <div class="section">
       <div class="hero tap" data-a="daily" style="min-height:220px;${gradient(222)}">
         <span class="badge accent">Quotidien</span>

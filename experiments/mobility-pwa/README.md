@@ -50,8 +50,8 @@ tiers a été bloquée par l'environnement. L'enchaînement exact des écrans es
 | `protocolBuilder` : activité → mouvements de l'entraînement → zones (carte du corps + raccourcis) → durée → équipement (modale « équipement requis » pour la Récupération) → récapitulatif | `#/build/activate`, `#/build/recover`, `#/build/zones` |
 | Détail d'un protocole : équipement nécessaire, **Démarrer** + **Mélanger**, liste d'exercices avec menu ⋮ | `#/protocol/:id` |
 | Lecteur : « Chaque côté », changement de côté, transitions, consignes, PiP | lecteur plein écran (`js/player.js`) |
-| Test de mobilité en 6 zones, mesuré par les capteurs du téléphone (rotation, boussole), avec saisie manuelle de secours (`mobilityTest.backup.*`) | `#/test` |
-| Résultats : score global, score par zone, Focus de mobilité (2 priorités en %), projection, partage d'image | `#/score` |
+| Test de mobilité : 10 positions notées par l'utilisateur, 5 zones, score calculé sur l'appareil avec les points, coefficients et maxima de l'APK 2.0.5 (voir [Score du test](#score-du-test)) | `#/test` |
+| Résultats : score global, score par zone, point faible ou profil équilibré, Focus de mobilité (2 priorités en %), projection, partage d'image | `#/score` |
 | Favoris, protocoles personnels (créer, éditer, dupliquer, partager ; « le partage crée une copie ») | `#/library?tab=perso`, `#/pick/:id`, `#/import?d=…` |
 | Temps de mobilisation hebdo / mensuel / annuel, répartition par zone, médailles (1 h → 1000 h) | `#/progress` |
 | Challenge sur 30 jours (« Combien d'heures… »), trophées de bronze à diamant noir, annulation confirmée | `#/challenge` |
@@ -61,10 +61,10 @@ tiers a été bloquée par l'environnement. L'enchaînement exact des écrans es
 
 Elles sont aussi détectées en direct dans l'app, à l'écran `#/pwa`.
 
-- **Test de mobilité** : `DeviceOrientationEvent` fonctionne, mais iOS exige une
-  permission explicite après un geste de l'utilisateur. La boussole absolue dépend
-  de l'appareil (`deviceorientationabsolute`, `webkitCompassHeading`). Le repli
-  manuel est indispensable, comme dans l'app native.
+- **Test de mobilité** : le test actuel est un questionnaire, il n'utilise pas les
+  capteurs. Une mesure par `DeviceOrientationEvent` reste possible, mais iOS exige
+  une permission après un geste de l'utilisateur et la boussole absolue dépend de
+  l'appareil.
 - **Rappels** : sans serveur de push, aucune notification programmée ne se déclenche
   app fermée. Il n'existe pas d'équivalent web aux alarmes exactes. Sur iOS, les
   notifications exigent une PWA installée.
@@ -82,3 +82,28 @@ l'algorithme de sélection des exercices sont des **inventions plausibles**. Ils
 reproduisent pas les algorithmes d'origine, qui n'ont pas été analysés.
 
 Analyse détaillée du choix des exercices et des anciennes versions : [RESEARCH.md](RESEARCH.md).
+
+## Score du test
+
+Calculé sur l'appareil par `js/score.js`. Tests : `node --test experiments/mobility-pwa/tests/score.test.mjs`.
+
+**Observé dans l'APK 2.0.5** (bundle JS en clair, modules 1076 et 1077) : 10 questions,
+leur zone, le côté (gauche et droite pour 5 d'entre elles), le coefficient, les points
+de chaque réponse et le maximum par zone (épaules 18, overhead 18, hanches 20, chaîne
+postérieure 16, chevilles 4, soit 76). Score d'une zone = somme des points × coefficient,
+les deux côtés s'additionnant. Ces maxima se retrouvent exactement à partir des
+questions.
+
+**Déduit** : l'app 2.0.5 envoyait les réponses au serveur (`POST /results/v2`), qui
+renvoyait les pourcentages et le point faible. Ces règles ne sont pas dans l'APK.
+Flowmo prend :
+- pourcentage d'une zone = points / maximum ;
+- score global = total des points / 76. Les chevilles pèsent donc peu (4 points sur 76) ;
+- point faible = la zone au plus faible pourcentage, ou « Équilibré » si l'écart entre
+  la meilleure et la moins bonne zone est inférieur à 10 points ;
+- priorités du moteur = exigence des sports principaux × (0,4 + manque de mobilité),
+  ramenées à 100 %. Le thorax, que le test ne mesure pas, reçoit le manque moyen des
+  zones testées.
+
+Les intitulés, consignes et libellés de réponses sont réécrits. L'app d'origine
+illustrait chaque réponse par une photo, que Flowmo n'a pas.

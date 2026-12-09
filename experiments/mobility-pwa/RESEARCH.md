@@ -76,7 +76,10 @@ fragment MobilityResultFragment on MobilityResult {
 ```
 
 - Chaque réponse du test porte un `archetype`, un **coefficient** et des points
-  gauche/droite. Le score global est vraisemblablement une somme pondérée (**déduit**).
+  gauche/droite. L'APK 2.0.5 embarque les 10 questions et le maximum par zone, qui
+  vaut exactement la somme points max × coefficient (× 2 côtés) : le score d'une zone
+  est donc une somme pondérée (**observé**). Le passage aux pourcentages se fait sur le
+  serveur (**déduit**). Voir le README, section « Score du test ».
 - `priority1` et `priority2` forment le « Focus de mobilité ».
 - `priorities.*.percentage` correspond aux « X % de vos protocoles » affichés pour
   5 zones. Le thorax n'en fait pas partie (**observé**).
