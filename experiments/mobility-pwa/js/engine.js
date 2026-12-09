@@ -1,4 +1,4 @@
-import { EXERCISES, FOCUS, ZONES, TESTS, sportById, exById, MOVEMENTS, CLASSIC_FLOWS, MEDALS } from "./data.js";
+import { EXERCISES, FOCUS, ZONES, TOOLS, TESTS, sportById, exById, movementById, CLASSIC_FLOWS, MEDALS } from "./data.js";
 
 // ---------- Persistence (localStorage, single document) ----------
 const KEY = "flowmo.v1";
@@ -24,8 +24,20 @@ export function load() {
   } catch {
     state = DEFAULT();
   }
+  if (migrateCatalogue(state)) save();
   return state;
 }
+// The catalogue was replaced (old ids and equipment keys no longer exist):
+// keep what still matches and drop the rest instead of crashing on it.
+const OLD_EQUIP = { band: "elastique", roller: "rouleau", ball: "balle" };
+function migrateCatalogue(st) {
+  const before = JSON.stringify([st.profile.equipment, st.favorites, st.protocols]);
+  st.profile.equipment = [...new Set((st.profile.equipment ?? []).map((k) => OLD_EQUIP[k] ?? k).filter((k) => TOOLS[k]))];
+  st.favorites = (st.favorites ?? []).filter((id) => exById(id));
+  for (const p of st.protocols ?? []) p.items = (p.items ?? []).filter((it) => exById(it.exId));
+  return JSON.stringify([st.profile.equipment, st.favorites, st.protocols]) !== before;
+}
+
 export const S = () => state;
 export function save() {
   localStorage.setItem(KEY, JSON.stringify(state));
@@ -97,36 +109,38 @@ export function mobilityFocus() {
 }
 
 // ---------- Protocol generation ----------
-const hasEquip = (ex, equip) => !ex.equip || ex.equip === "wall" || equip.includes(ex.equip);
+// An exercise is doable when every tool it needs is owned.
+const hasTools = (ex, owned) => ex.tools.every((t) => owned.includes(t));
 
-function zoneWeights(zones) {
-  const w = {};
-  for (const z of Object.keys(ZONES)) w[z] = zones?.length ? (zones.includes(z) ? 1 : 0) : 0.2;
-  return w;
-}
+// Which exercises each protocol kind may use, mirroring the 2.0.5 flags:
+// activate = « avant séance » (preWOD), recover = « après séance » (postWOD).
+const KIND_FILTER = {
+  daily: () => true,
+  activate: (e) => e.pre,
+  recover: (e) => e.post,
+  zones: () => true,
+};
+// Order inside a session: massage, then stretching, then band work.
+const CAT_ORDER = { massage: 0, etirement: 1, elastique: 2 };
 
 /**
  * Build a protocol.
- * opts: { kind: "daily"|"activate"|"recover"|"zones", minutes, intensity, zones?, equipment?, seed? }
+ * opts: { kind: "daily"|"activate"|"recover"|"zones", minutes, zones?, equipment?, seed?, title? }
  */
 export function generateProtocol(opts) {
-  const equip = opts.equipment ?? state.profile.equipment;
+  const owned = opts.equipment ?? state.profile.equipment;
   const prio = focusPriorities();
-  const zw = zoneWeights(opts.zones);
-  // Without explicit zones, use mobility priorities.
-  if (!opts.zones?.length) for (const [z, def] of Object.entries(ZONES)) zw[z] = (prio[def.focus] ?? 10) / 100;
+  // Zone weights: explicit zones, otherwise the mobility priorities.
+  const zw = {};
+  for (const [z, def] of Object.entries(ZONES)) zw[z] = opts.zones?.length ? (opts.zones.includes(z) ? 1 : 0) : (prio[def.focus] ?? 10) / 100;
+  const rnd = mulberry(opts.seed ?? Date.now());
+  const keep = KIND_FILTER[opts.kind] ?? KIND_FILTER.daily;
 
-  const allowedKinds = { daily: ["mob", "act"], activate: ["act", "mob"], recover: ["mas", "mob"], zones: ["mob", "act", "mas"] }[opts.kind] ?? ["mob", "act"];
-  const lvl = opts.intensity ?? 2;
-  let rnd = mulberry(opts.seed ?? Date.now());
-
-  const candidates = EXERCISES.filter((e) => allowedKinds.includes(e.kind) && hasEquip(e, equip)).map((e) => {
+  const candidates = EXERCISES.filter((e) => keep(e) && hasTools(e, owned)).map((e) => {
     // Normalize so multi-zone exercises do not always win over targeted ones.
     let s = e.zones.reduce((acc, z) => acc + (zw[z] ?? 0), 0) / Math.sqrt(e.zones.length);
-    if (opts.kind === "activate" && e.kind === "act") s *= 1.6;
-    if (opts.kind === "recover" && e.kind === "mas") s *= 3;
-    // Massages have no intensity level of their own.
-    if (e.kind !== "mas") s *= 1 - Math.abs(e.lvl - lvl) * 0.3;
+    if (opts.kind === "recover" && e.cat === "massage") s *= 1.5;
+    if (opts.kind === "activate" && e.cat === "elastique") s *= 1.3;
     return { e, s: s * (0.7 + rnd() * 0.6) };
   });
   candidates.sort((a, b) => b.s - a.s);
@@ -146,22 +160,18 @@ export function generateProtocol(opts) {
     total += sec;
     if (total >= budget - 15) break;
   }
-  // Order: recover = massages first, activate = calm -> dynamic.
-  items.sort((a, b) => {
-    const ea = exById(a.exId), eb = exById(b.exId);
-    if (opts.kind === "recover") return (ea.kind === "mas" ? 0 : 1) - (eb.kind === "mas" ? 0 : 1);
-    return ea.lvl - eb.lvl;
-  });
-  return { id: uid(), kind: opts.kind, title: opts.title ?? defaultTitle(opts), items, intensity: lvl, minutes: opts.minutes, zones: opts.zones ?? [] };
+  items.sort((a, b) => CAT_ORDER[exById(a.exId).cat] - CAT_ORDER[exById(b.exId).cat]);
+  return { id: uid(), kind: opts.kind, title: opts.title ?? defaultTitle(opts), items, minutes: opts.minutes, zones: opts.zones ?? [] };
 }
 
 function defaultTitle(o) {
   return { daily: "Votre flow du jour", activate: "Activation", recover: "Récupération", zones: "Par zones du corps" }[o.kind] ?? "Protocole";
 }
 
+export const movementZones = (ids) => [...new Set(ids.flatMap((id) => movementById(id)?.zones ?? []))];
+
 export function protocolFromMovements(movementIds, minutes, kind) {
-  const zones = [...new Set(movementIds.flatMap((id) => MOVEMENTS.find((m) => m.id === id)?.zones ?? []))];
-  return generateProtocol({ kind, minutes, zones });
+  return generateProtocol({ kind, minutes, zones: movementZones(movementIds) });
 }
 
 export function classicProtocol(id) {
@@ -170,7 +180,7 @@ export function classicProtocol(id) {
 }
 
 export const protocolSeconds = (p) => p.items.reduce((acc, it) => acc + (exById(it.exId)?.side ? it.sec * 2 : it.sec), 0);
-export const protocolEquipment = (p) => [...new Set(p.items.map((it) => exById(it.exId)?.equip).filter(Boolean))];
+export const protocolEquipment = (p) => [...new Set(p.items.flatMap((it) => exById(it.exId)?.tools ?? []))];
 
 export function shuffle(arr, seed = Date.now()) {
   const r = mulberry(seed);
