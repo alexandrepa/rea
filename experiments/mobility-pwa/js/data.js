@@ -239,10 +239,13 @@ const RAW = [
 ];
 
 export const EXERCISE_SEC = 60;
+// Kinds read by the engine: mas = massage, mob = stretch, act = active band work.
+// The 2.0.5 catalogue has no difficulty level (impact is 2 everywhere): lvl stays 2.
+const CATEGORY_KIND = { massage: "mas", etirement: "mob", elastique: "act" };
 export const EXERCISES = RAW.map(([id, ref, name, cat, tools, uni, pre, post, zoneIds, steps]) => {
   const groups = zoneIds.filter((z) => ZONE_GROUPS[z]);
   const zones = zoneIds.filter((z) => ZONES[z]);
-  return { id, ref, name, cat, tools, side: !!uni, pre: !!pre, post: !!post, groups, zones, sec: EXERCISE_SEC, steps };
+  return { id, ref, name, cat, kind: CATEGORY_KIND[cat], lvl: 2, tools, side: !!uni, pre: !!pre, post: !!post, groups, zones, sec: EXERCISE_SEC, steps };
 });
 export const exById = (id) => EXERCISES.find((e) => e.id === id);
 

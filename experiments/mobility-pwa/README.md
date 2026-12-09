@@ -77,6 +77,10 @@ Elles sont aussi détectées en direct dans l'app, à l'écran `#/pwa`.
 
 ## Choix de modélisation (non issus de l'app)
 
+Le **catalogue** (115 exercices, 26 zones, 4 outils, 3 catégories, 134 mouvements) suit
+le modèle de données de l'APK 2.0.5, avec des noms et des consignes réécrits ; les zones
+sollicitées par chaque mouvement sont notre estimation (détails : RESEARCH.md, section 6).
+
 Les règles de score du test (angles mesurés → %), la projection à 30 jours et
 l'algorithme de sélection des exercices sont des **inventions plausibles**. Ils ne
 reproduisent pas les algorithmes d'origine, qui n'ont pas été analysés.
