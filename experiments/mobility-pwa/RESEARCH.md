@@ -137,7 +137,7 @@ requête, mais leur emplacement (client ou serveur) n'est pas établi.
 
 - La liste est accessible : `https://gowod.fr.uptodown.com/android/versions`, plus la
   pagination `…/android/apps/1343532/versions/{page}` (JSON, pages 1 à 5).
-- 61 versions sont disponibles, de la 1.7.0 à la 6.0.0.
+- 97 fichiers sont disponibles (95 numéros de version distincts, certains publiés deux fois), de la 1.7.0 à la 6.0.0.
 - Le **téléchargement est protégé par Cloudflare Turnstile**. Il n'a pas été contourné :
   les fichiers doivent être récupérés manuellement dans un navigateur.
 
