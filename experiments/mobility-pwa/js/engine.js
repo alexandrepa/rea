@@ -1,4 +1,5 @@
-import { EXERCISES, FOCUS, ZONES, TOOLS, TESTS, sportById, exById, movementById, CLASSIC_FLOWS, MEDALS } from "./data.js";
+import { EXERCISES, FOCUS, ZONES, TOOLS, sportById, exById, movementById, CLASSIC_FLOWS, MEDALS } from "./data.js";
+import { prioritiesFrom } from "./score.js";
 
 // ---------- Persistence (localStorage, single document) ----------
 const KEY = "flowmo.v1";
@@ -56,27 +57,6 @@ export const uid = () => Math.random().toString(36).slice(2, 10);
 // ---------- Mobility profile ----------
 export const latestTest = () => state.tests.at(-1) ?? null;
 
-export function scoreFromValue(test, value) {
-  const t = (value - test.bad) / (test.good - test.bad);
-  return Math.round(Math.max(0, Math.min(1, t)) * 100);
-}
-
-export function computeTestResult(measures) {
-  // measures: { focus: { left?, right?, value? } } raw values
-  const scores = {};
-  for (const test of TESTS) {
-    const m = measures[test.focus];
-    if (!m) continue;
-    const vals = test.sides ? [m.left, m.right].filter((v) => v != null) : [m.value];
-    if (!vals.length) continue;
-    const per = vals.map((v) => scoreFromValue(test, v));
-    scores[test.focus] = { score: Math.round(per.reduce((a, b) => a + b, 0) / per.length), raw: m, asym: per.length === 2 ? Math.abs(per[0] - per[1]) : 0 };
-  }
-  const list = Object.values(scores).map((s) => s.score);
-  const global = list.length ? Math.round(list.reduce((a, b) => a + b, 0) / list.length) : 0;
-  return { date: Date.now(), scores, global };
-}
-
 export function levelLabel(score) {
   if (score >= 85) return "Excellent";
   if (score >= 70) return "Très bon";
@@ -85,19 +65,11 @@ export function levelLabel(score) {
   return "À travailler";
 }
 
-// Priorities = sport demand weighted by lack of mobility.
+// Priorities = sport demand weighted by lack of mobility (see score.js).
 export function focusPriorities() {
-  const t = latestTest();
   const main = state.profile.mainSports.length ? state.profile.mainSports : state.profile.sports.slice(0, 2);
-  const out = {};
-  for (const f of Object.keys(FOCUS)) {
-    const demand = main.reduce((acc, id) => acc + (sportById(id)?.demand[f] ?? 1), 0) || 1;
-    const lack = t?.scores[f] ? (100 - t.scores[f].score) / 100 : 0.5;
-    out[f] = demand * (0.4 + lack);
-  }
-  const sum = Object.values(out).reduce((a, b) => a + b, 0);
-  for (const f of Object.keys(out)) out[f] = Math.round((out[f] / sum) * 100);
-  return out;
+  const demand = (f) => main.reduce((acc, id) => acc + (sportById(id)?.demand[f] ?? 1), 0) || 1;
+  return prioritiesFrom(latestTest(), Object.keys(FOCUS), demand);
 }
 
 export function mobilityFocus() {

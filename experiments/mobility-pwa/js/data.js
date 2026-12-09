@@ -60,7 +60,7 @@ export const TOOLS = {
   barre: { label: "Barre", icon: "━" },
 };
 
-// The six mobility-test focus areas.
+// The six focus areas of the engine. The mobility test measures five of them (not the thorax).
 export const FOCUS = {
   chevilles: { label: "Chevilles", short: "Chev." },
   hanches: { label: "Hanches", short: "Hanch." },
@@ -408,21 +408,63 @@ export const CLASSIC_FLOWS = [
   { id: "voyage", title: "Après un voyage", sub: "Délier le corps après le transport", hue: 12, ids: ["mollet-mur-tendu", "chevalier", "flexion-avant-debout", "trapeze-etirement", "squat-bas", "cordonnier"] },
 ];
 
-// Mobility test: one test per focus. "mode" says which sensor reading is used.
-// angle -> score mapping is linear between [bad, good].
-export const TESTS = [
-  { focus: "chevilles", name: "Genou au mur", sides: true, mode: "tilt", axis: "beta", bad: 20, good: 45, unit: "°",
-    setup: "Placez le téléphone à plat contre votre tibia, écran vers l'extérieur.", move: "Avancez le genou vers le mur le plus loin possible, talon au sol." },
-  { focus: "hanches", name: "Rotation de hanche assise", sides: true, mode: "tilt", axis: "gamma", bad: 15, good: 45, unit: "°",
-    setup: "Assis sur une chaise, téléphone contre l'intérieur du tibia.", move: "Faites pivoter le pied vers l'extérieur sans bouger la cuisse." },
-  { focus: "chaine", name: "Flexion avant assise", sides: false, mode: "tilt", axis: "beta", bad: 50, good: 100, unit: "°",
-    setup: "Assis jambes tendues, téléphone à plat sur le sternum.", move: "Penchez le buste vers l'avant au maximum, dos long." },
-  { focus: "epaules", name: "Main dans le dos", sides: true, mode: "manual", bad: -15, good: 5, unit: "cm", min: -30, max: 15,
-    setup: "Une main passe au-dessus de l'épaule, l'autre par le bas du dos.", move: "Rapprochez les mains et mesurez l'écart (négatif si elles ne se touchent pas)." },
-  { focus: "overhead", name: "Bras au-dessus de la tête", sides: false, mode: "tilt", axis: "beta", bad: 140, good: 180, unit: "°",
-    setup: "Allongé sur le dos, genoux pliés, tenez le téléphone à deux mains bras tendus vers le plafond.", move: "Descendez les bras au-dessus de la tête vers le sol, bas du dos plaqué." },
-  { focus: "thorax", name: "Rotation du buste", sides: true, mode: "compass", bad: 30, good: 60, unit: "°",
-    setup: "Assis en tailleur, bâton ou bras croisés, téléphone tenu contre la poitrine.", move: "Tournez le buste au maximum, bassin immobile." },
+// Mobility test (self-assessment), reconstructed from the 2.0.5 Android bundle.
+// Observed in the bundle: question ids, zone ("archetype"), unilateral flag,
+// coefficient, points of each answer and the max score of each zone.
+// Names, instructions and answer labels are rewritten for this study.
+// A zone score is the sum of points x coeff; a unilateral question adds the
+// points of the left and right sides.
+export const ARCHETYPES = {
+  shoulders: { focus: "epaules", label: "Épaules", scoreMax: 18 },
+  overhead: { focus: "overhead", label: "Bras au-dessus de la tête", scoreMax: 18 },
+  hips: { focus: "hanches", label: "Hanches", scoreMax: 20 },
+  postchain: { focus: "chaine", label: "Chaîne postérieure", scoreMax: 16 },
+  ankles: { focus: "chevilles", label: "Chevilles", scoreMax: 4 },
+};
+
+const answers = (points, labels) => points.map((p, i) => ({ points: p, label: labels[i] }));
+
+export const MOBILITY_TEST = [
+  { id: "232320648", archetype: "shoulders", unilateral: true, coeff: 3, name: "Rotation d'épaule sur le côté",
+    steps: ["Allongez-vous sur le côté testé, l'épaule bien en appui au sol.", "Bras à 90° du buste, coude plié à 90°.", "Laissez l'avant-bras basculer vers le sol sans que l'épaule ne quitte sa place."],
+    goal: "Main et poignet posés à plat au sol.",
+    answers: answers([0, 0.5, 1, 1.5], ["Avant-bras vertical (0°)", "Environ 30°", "Le bout des doigts touche le sol", "Main à plat au sol"]) },
+  { id: "232320710", archetype: "shoulders", coeff: 3, name: "Chandelier contre le mur",
+    steps: ["Dos, nuque et bas du dos collés au mur, genoux fléchis, pieds à plat.", "Bras écartés et coudes pliés à 90°, coudes contre le mur.", "Basculez les avant-bras vers l'arrière sans décoller épaules ni coudes."],
+    goal: "Dos des mains et poignets à plat contre le mur.",
+    answers: answers([0, 1, 2, 3], ["Avant-bras vertical (0°)", "Environ 45°", "Le bout des doigts touche le mur", "Mains et poignets contre le mur"]) },
+  { id: "232320911", archetype: "overhead", coeff: 3, name: "Bras levés contre le mur",
+    steps: ["Dos, nuque et bas du dos collés au mur, genoux fléchis, pieds à plat.", "Bras tendus devant vous, paumes vers le bas.", "Montez les bras tendus jusqu'au mur sans creuser le bas du dos."],
+    goal: "Dos des mains et poignets à plat contre le mur.",
+    answers: answers([0, 1, 2, 3], ["Bras à l'horizontale (0°)", "Environ 45° de plus", "Le bout des doigts touche le mur", "Mains et poignets contre le mur"]) },
+  { id: "232321055", archetype: "overhead", coeff: 3, name: "Squat face au mur",
+    steps: ["Face au mur, pieds parallèles, poids sur les talons, poitrine ouverte.", "Bras tendus au-dessus de la tête, largeur d'épaules, paumes vers le mur.", "Descendez en squat complet sans que les mains ou le buste touchent le mur."],
+    goal: "Réussir le squat avec les pieds le plus près possible du mur.",
+    answers: answers([0, 1, 2, 3], ["Pieds à 15 cm ou plus", "Pieds à 10 cm", "Pieds à 5 cm", "Orteils contre le mur"]) },
+  { id: "232320738", archetype: "hips", unilateral: true, coeff: 3, name: "Jambe croisée allongée",
+    steps: ["Allongé sur le côté, la jambe du dessous à plat au sol.", "Posez la cheville de la jambe du dessus juste au-dessus du genou du dessous.", "Laissez descendre le genou du dessus sans que le pied ne glisse."],
+    goal: "Jambe du dessus entièrement posée sur la jambe du dessous.",
+    answers: answers([0, 0.5, 1, 1.5], ["Position impossible", "Genou du dessus loin de la jambe du dessous", "Genou presque posé", "Jambe entièrement posée"]) },
+  { id: "232320813", archetype: "hips", unilateral: true, coeff: 3, name: "Genou vers la poitrine",
+    steps: ["Allongé sur le dos, tête et jambe opposée bien au sol.", "Attrapez le genou à deux mains, épaules relâchées.", "Tirez-le vers vous et arrêtez-vous avant que l'autre genou ne se lève."],
+    goal: "Cuisse en contact avec le buste.",
+    answers: answers([0, 0.5, 1, 1.5], ["Cuisse verticale (0°)", "Environ 15° de plus", "Environ 30° de plus", "Cuisse contre le buste"]) },
+  { id: "232320853", archetype: "hips", unilateral: true, coeff: 1, name: "Rotation de hanche à genoux",
+    steps: ["Bras tendus, buste droit, bassin dans l'axe du buste.", "Le genou sert de pivot : faites tourner le pied vers l'extérieur.", "Le bassin ne bouge pas."],
+    goal: "Ouvrir au maximum sans décaler le bassin.",
+    answers: answers([0, 0.5, 1], ["Aucun mouvement", "Environ 15°", "30° ou plus"]) },
+  { id: "232321013", archetype: "postchain", coeff: 2, name: "Flexion avant dos rond",
+    steps: ["Debout, pieds serrés, jambes tendues.", "Enroulez le dos et descendez les mains le plus bas possible.", "Tenez la position basse 5 secondes."],
+    goal: "Paumes des mains au sol.",
+    answers: answers([0, 1, 2, 3, 4], ["Doigts à mi-tibia", "Doigts aux chevilles", "Bout des doigts au sol", "Dos des doigts au sol", "Paumes au sol"]) },
+  { id: "232320678", archetype: "postchain", coeff: 2, name: "Flexion avant dos droit",
+    steps: ["Debout, pieds serrés, jambes tendues.", "Penchez-vous en gardant le dos parfaitement droit.", "Tenez la position basse 5 secondes."],
+    goal: "Toucher le sol du bout des doigts.",
+    answers: answers([0, 1, 2, 3, 4], ["Doigts au-dessus de la rotule", "Doigts sous la rotule", "Doigts à mi-tibia", "Doigts aux chevilles", "Bout des doigts au sol"]) },
+  { id: "232320947", archetype: "ankles", unilateral: true, coeff: 2, name: "Genou au mur",
+    steps: ["Pied à plat, perpendiculaire au mur.", "Avancez le genou jusqu'au mur, dans l'axe du pied.", "Le talon reste au sol. Reculez le pied tant que le genou touche encore."],
+    goal: "Toucher le mur avec le pied le plus loin possible (notation inverse du squat face au mur).",
+    answers: answers([0, 0.5, 1], ["Orteils contre le mur", "Pied à 5 cm", "Pied à 10 cm ou plus"]) },
 ];
 
 export const MEDALS = [1, 5, 10, 15, 20, 25, 50, 75, 100, 125, 150, 200, 250, 500, 1000];
