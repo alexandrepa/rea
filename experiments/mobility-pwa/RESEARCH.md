@@ -286,6 +286,31 @@ Pour chaque version, la vérification portera sur trois points :
   modes, par mouvements et par zones (`prewodPerMovements`, `prewodPerBodyZones`).
   `excludeGearsFromProtocol` remplace après coup les exercices dont l'équipement manque.
 
+## 6. Calibrage sur de vraies séances (export de données personnelles)
+
+Source : un export RGPD d'un compte, avec 17 séances « daily » (entretien) générées
+par le serveur entre septembre et octobre 2026. Seuls des agrégats sont repris ici ;
+l'export lui-même n'est pas dans le dépôt.
+
+- **Observé** : chaque exercice dure 1 ou 2 min (`timeSpent`), 3 min une seule fois.
+  Un exercice unilatéral fait 2 min. La somme est égale à la durée choisie (8, 15
+  ou 22 min), à 1 min près. Aucun temps de transition n'est déduit.
+- 8 min : 4 à 6 exercices (5,2 en moyenne), moitié de 1 min, moitié de 2 min.
+  15 et 22 min : 8 et 12 à 14 exercices, deux tiers de 2 min.
+- Le même exercice peut durer 1, 2 ou 3 min d'une séance à l'autre : le serveur
+  allonge des étirements pour remplir la durée.
+- Le serveur garde un niveau **par sport** (`sportsV5.*.level.byFocus` : score et
+  drapeau optimal / good / passable / limiting / risky) et un focus par sport. Les
+  séances portent ces focus (`sports[].metadata.focus`).
+- Répartition du temps (2 sports) : chaîne postérieure ~40 %, épaules et overhead
+  ~31 %, hanches ~19 %, thorax ~10 %, chevilles 0 % (score 100). Un modèle
+  « exigence du sport × manque de mobilité, sans plancher, + 20 % pour la zone la
+  plus faible de chaque sport », calculé par sport puis moyenné, retrouve 40 / 31 /
+  17 / 12 / 0.
+- `scaled` : environ 2 exercices sur 5 sont servis en version facilitée. Ce sont ceux
+  que l'utilisateur a passés en version facile (`scaledExercises`).
+- Équipement exclu dans `excludedGears` : sans matériel, aucun auto-massage.
+
 ## Conséquence pour Flowmo
 
 Le moteur de `js/engine.js` (`generateProtocolNew`) est une **reconstruction
@@ -293,6 +318,10 @@ plausible**, pas l'algorithme d'origine. Il reprend les règles observées en se
 catégories et durées, créneaux d'une minute, filtre post-WOD, priorités du test hors
 post-WOD, rotation de l'entretien, remplacement d'équipement (`excludeGears`). Les tests
 sont dans `tests/engine.test.mjs` (lancer `node --test experiments/mobility-pwa/tests/*.test.mjs`).
+
+Le calibrage de la section 6 fixe les durées d'entretien (1 ou 2 min, durée remplie
+exactement) et la répartition du temps (`sessionShares`). Le test de Flowmo donne un
+seul score par zone : il ne peut pas reproduire les scores par sport du serveur.
 
 Reste à faire pour se rapprocher du modèle observé :
 - variantes plus faciles et plus dures par exercice (`scaleup`, `scaledown`) ;
