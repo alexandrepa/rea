@@ -5,9 +5,11 @@ import { openPlayer } from "./player.js";
 import { testIntro, scoreScreen } from "./test.js";
 import { startReminderLoop, remindersScreen } from "./reminders.js";
 import { pwaScreen } from "./pwa.js";
+import * as P from "./program.js";
 
 const root = document.getElementById("app");
-const TABS = [["/home", "Accueil", "home"], ["/library", "Bibliothèque", "lib"], ["/progress", "Progrès", "stats"], ["/profile", "Profil", "user"]];
+// Same four tabs as the original 5.x app: protocols, weekly program, dashboard, profile.
+const TABS = [["/home", "Accueil", "home"], ["/program", "Programme", "cal"], ["/dashboard", "Tableau de bord", "stats"], ["/profile", "Profil", "user"]];
 const memory = { protocols: {} }; // generated protocols for this session
 
 // ---------- Router ----------
@@ -139,48 +141,28 @@ function equipmentBody(selected) {
 }
 
 // ---------- Home ----------
+// 5.x home: a greeting, then four large cards (daily, before training, after
+// training, library), then the sport-specific routines and your own protocols.
 function greeting() {
-  const h = new Date().getHours();
-  return h < 12 ? "Bonjour" : h < 18 ? "Bon après-midi" : "Bonsoir";
+  return new Date().getHours() < 18 ? "Bonjour" : "Bonsoir";
 }
+const HOME_CARDS = [
+  { a: "daily", title: "Quotidien", sub: "À la maison", hue: 222 },
+  { a: "activate", title: "Activation", sub: "Avant l'entraînement", hue: 28 },
+  { a: "recover", title: "Récupération", sub: "Après l'entraînement", hue: 170 },
+  { a: "library", title: "Bibliothèque", sub: `${EXERCISES.length} exercices`, hue: 275 },
+];
 function home() {
   const st = E.S();
-  const test = E.latestTest();
-  const week = E.secondsBetween(+E.startOfWeek(), Date.now() + 1);
-  const ch = E.challengeProgress();
-  const main = st.profile.mainSports.map((id) => sportById(id)?.label).filter(Boolean);
-  const testDue = !test || Date.now() - test.date > 30 * 864e5;
-  const days = ["L", "M", "M", "J", "V", "S", "D"];
-  const ws = +E.startOfWeek();
+  const sports = homeSports();
   root.innerHTML = `<div class="screen">
     <div class="row between" style="margin:6px 0 18px">
-      <div><div class="muted small">${greeting()}${st.profile.name ? `, ${esc(st.profile.name)}` : ""}</div><h1>Mobilité</h1></div>
-      <button class="iconbtn" data-a="score" aria-label="Score">${test ? `<b style="font-size:13px;color:${scoreColor(test.global)}">${test.global}</b>` : "◎"}</button>
+      <h1>${greeting()}${st.profile.name ? `, ${esc(st.profile.name)}` : ""}</h1>
+      <button class="avatar" data-a="profile" aria-label="Profil">${esc((st.profile.name || "?")[0].toUpperCase())}</button>
     </div>
-    <div class="card row between" data-a="progress" style="padding:12px 14px">
-      <div><div class="xs muted">Cette semaine</div><b style="font-size:18px">${fmtHours(week)}</b></div>
-      <div class="row" style="gap:6px">${days.map((l, i) => { const s = E.secondsBetween(ws + i * 864e5, ws + (i + 1) * 864e5); return `<div class="center"><div style="width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:11px;background:${s ? "var(--accent)" : "var(--card2)"}">${s ? "✓" : l}</div></div>`; }).join("")}</div>
-    </div>
-    ${testDue ? `<div class="card row tap" data-a="test" style="margin-top:12px;background:linear-gradient(120deg,#22305e,#1a1e27)"><div class="grow"><b>${test ? "Il est temps de refaire votre test" : "Révélez votre score de mobilité"}</b><div class="small muted">${test ? "Plus de 30 jours depuis le dernier test" : "10 min · 5 zones · adapte tous vos protocoles"}</div></div><span class="badge accent">Test</span></div>` : ""}
-    <div class="section">
-      <div class="hero tap" data-a="daily" style="min-height:220px;${gradient(222)}">
-        <span class="badge accent">Quotidien</span>
-        <h2 style="font-size:24px">Votre flow du jour</h2>
-        <div class="small" style="opacity:.85">${main.length ? `Adapté à ${esc(main.join(" & "))}` : "Adapté à votre profil"}${test ? ` · Focus : ${E.mobilityFocus().map((f) => FOCUS[f].label).join(", ")}` : ""}</div>
-        <div class="row" style="margin-top:12px"><span class="badge">⏱ ${dailyMinutes()} min</span></div>
-      </div>
-    </div>
-    <div class="section"><div class="row between"><h2>Autour de l'entraînement</h2></div>
-      <div class="row" style="gap:12px;align-items:stretch">
-        <div class="hero grow tap" data-a="build" data-kind="activate" style="min-height:180px;${gradient(28)}"><span class="badge">Avant</span><h3>Activation</h3><div class="small" style="opacity:.8">Préparer le corps à l'effort</div></div>
-        <div class="hero grow tap" data-a="build" data-kind="recover" style="min-height:180px;${gradient(170)}"><span class="badge">Après</span><h3>Récupération</h3><div class="small" style="opacity:.8">Relâcher et masser</div></div>
-      </div>
-      <div class="card row tap" data-a="build" data-kind="zones" style="margin-top:12px"><div style="font-size:22px">🎯</div><div class="grow"><b>Par zones du corps</b><div class="small muted">Ciblez précisément les zones que vous voulez travailler</div></div><span class="muted">›</span></div>
-    </div>
-    ${ch ? challengeCard(ch) : `<div class="section card row tap" data-a="challenge"><div style="font-size:26px">🏆</div><div class="grow"><b>Lancez un challenge</b><div class="small muted">Fixez un objectif d'heures sur 30 jours et gagnez un trophée</div></div><span class="muted">›</span></div>`}
-    <div class="section"><div class="row between"><h2>Flows classiques</h2></div>
-      <div class="hscroll">${CLASSIC_FLOWS.map((f) => `<div class="tile tap" data-a="classic" data-id="${f.id}" style="${gradient(f.hue)}"><b>${esc(f.title)}</b><div class="small" style="opacity:.75">${fmtMin(E.protocolSeconds(E.classicProtocol(f.id)))}</div></div>`).join("")}</div>
-    </div>
+    <div class="homegrid">${HOME_CARDS.map((c) => `<button class="homecard tap" data-a="${c.a}" style="${gradient(c.hue)}"><b>${c.title}</b><span>${esc(c.sub)}</span></button>`).join("")}</div>
+    ${sports.length ? `<div class="section"><div class="row between"><h2>Essentiels</h2><span class="small muted">Routines par sport</span></div>
+      <div class="hscroll">${sports.map((sp) => essentialTile(sp)).join("")}</div></div>` : ""}
     <div class="section"><div class="row between"><h2>Mes protocoles</h2><button class="small accent" data-a="lib" data-tab="perso">Tout voir</button></div>
       <div class="hscroll">
         <div class="tile tap" data-a="favorites" style="background:linear-gradient(160deg,#2a3450,#151821)"><div style="font-size:26px">💙</div><b>Favoris</b><div class="small muted">${st.favorites.length} exercices</div></div>
@@ -190,12 +172,19 @@ function home() {
     </div>
   </div>`;
   on({
-    score: () => go("/score"), test: () => go("/test"), progress: () => go("/progress", { replace: true }),
-    daily: () => go("/daily"), build: (el) => go(`/build/${el.dataset.kind}`), challenge: () => go("/challenge"),
-    classic: (el) => go(`/protocol/classic-${el.dataset.id}`), lib: () => go("/library?tab=perso", { replace: true }),
+    profile: () => go("/profile", { replace: true }), daily: () => go("/daily"),
+    activate: () => go("/build/activate"), recover: () => go("/build/recover"), library: () => go("/library"),
+    essential: (el) => go(`/essentials/${el.dataset.id}`),
+    lib: () => go("/library?tab=perso"),
     favorites: () => go("/protocol/favorites"), perso: (el) => go(`/protocol/p-${el.dataset.id}`), newproto: () => newProtocol(),
   });
 }
+// Main sports first, then the other ones.
+function homeSports() {
+  const pr = E.S().profile;
+  return [...new Set([...pr.mainSports, ...pr.sports])].map(sportById).filter(Boolean);
+}
+const essentialTile = (sp) => `<div class="tile tap" data-a="essential" data-id="${sp.id}" style="${gradient((sp.label.length * 37) % 360)}"><span class="badge" style="position:absolute;top:10px;left:10px">Essentiels</span><b>${esc(sp.label)}</b><div class="small" style="opacity:.75">Routine spécifique</div></div>`;
 function challengeCard(ch) {
   const tier = tierFor(ch.goalH);
   const label = ch.status === "won" ? "Challenge réussi !" : ch.status === "failed" ? "Vous y étiez presque !" : `${ch.daysLeft} jours restants`;
@@ -211,34 +200,97 @@ function dailyMinutes() {
   return durations.reduce((b, m) => (Math.abs(m - saved) < Math.abs(b - saved) ? m : b));
 }
 
+// 5.x « Quotidien » hub: personalized flow, sport essentials, body zones, classic flows.
 function daily() {
-  const st = E.S();
-  // Same choices as the original daily flow: time (8 / 15 / 22 min) and equipment.
-  // The 2.0.5 catalogue has no level and no wall tag, so neither is offered here.
+  const test = E.latestTest();
+  const sports = homeSports();
+  root.innerHTML = `<div class="screen full">${topbar("Quotidien")}
+    <div class="hero tap" data-a="flow" style="min-height:210px;${gradient(222)}">
+      <span class="badge accent">Recommandé</span>
+      <h2 style="font-size:24px">Flow personnalisé</h2>
+      <div class="small" style="opacity:.85">${test ? `Adapté à votre Focus de mobilité : ${E.mobilityFocus().map((f) => FOCUS[f].label).join(", ")}` : "Adapté à votre profil et à votre temps"}</div>
+      <div class="row" style="margin-top:12px"><span class="badge">⏱ ${dailyMinutes()} min</span><span class="badge">${INTENSITIES[dailyIntensity()].label}</span></div>
+    </div>
+    <div class="card row tap" data-a="zones" style="margin-top:12px"><div class="thumb" style="${gradient(300)}">🎯</div><div class="grow"><b>Par zones du corps</b><div class="small muted">Ciblez des zones spécifiques du corps</div></div><span class="muted">›</span></div>
+    ${sports.length ? `<div class="section"><div class="row between"><h2>Essentiels</h2></div><div class="hscroll">${sports.map((sp) => essentialTile(sp)).join("")}</div></div>` : ""}
+    <div class="section"><div class="row between"><h2>Flows classiques</h2></div>
+      <div class="list">${CLASSIC_FLOWS.map((f) => `<button class="item" data-a="classic" data-id="${f.id}"><div class="thumb" style="${gradient(f.hue)}"></div><div class="grow"><b>${esc(f.title)}</b><div class="small muted">${esc(f.sub)} · ${fmtMin(E.protocolSeconds(E.classicProtocol(f.id)))}</div></div><span class="muted">›</span></button>`).join("")}</div>
+    </div>
+  </div>`;
+  on({
+    back, flow: () => go("/flow"), zones: () => go("/build/zones"),
+    essential: (el) => go(`/essentials/${el.dataset.id}`), classic: (el) => go(`/protocol/classic-${el.dataset.id}`),
+  });
+}
+
+// Intensity of the personalized flow (5.x): more passive or more active exercises.
+const INTENSITIES = {
+  1: { label: "Calme", sub: "Surtout des exercices passifs, pour relâcher les tensions" },
+  2: { label: "Standard", sub: "Un mélange équilibré d'exercices actifs et passifs" },
+  3: { label: "Dynamique", sub: "Surtout des exercices actifs, plus exigeants" },
+};
+const dailyIntensity = () => E.S().settings.dailyIntensity ?? 2;
+
+function flowSettings(minutes, equipment, intensity, extra = "") {
   const durations = E.CATEGORIES.entretien.durations;
+  return `<div class="card col" style="margin-top:14px">
+      <div class="small muted">Votre temps disponible</div><div class="seg">${durations.map((m) => `<button class="${m === minutes ? "on" : ""}" data-a="dmin" data-v="${m}">${m} min</button>`).join("")}</div>
+      <div class="small muted">Intensité de votre protocole</div><div class="seg">${Object.entries(INTENSITIES).map(([k, v]) => `<button class="${Number(k) === intensity ? "on" : ""}" data-a="dint" data-v="${k}">${v.label}</button>`).join("")}</div>
+      <div class="xs muted" style="text-transform:none;letter-spacing:0">${INTENSITIES[intensity].sub}</div>
+      <div class="small muted">Votre équipement</div><div class="chips">${Object.entries(TOOLS).map(([k, v]) => `<button class="chip ${equipment.includes(k) ? "on" : ""}" data-a="dgear" data-id="${k}">${v.icon} ${esc(v.label)}</button>`).join("")}</div>${extra}</div>`;
+}
+const flowHandlers = (rerender) => ({
+  dmin: (el) => { E.update((s) => (s.settings.dailyMinutes = Number(el.dataset.v))); rerender(); },
+  dint: (el) => { E.update((s) => (s.settings.dailyIntensity = Number(el.dataset.v))); rerender(); },
+  dgear: (el) => { E.update((s) => { const g = [...(s.settings.dailyEquipment ?? s.profile.equipment)]; toggle(g, el.dataset.id); s.settings.dailyEquipment = g; }); rerender(); },
+});
+
+function flow() {
+  const st = E.S();
+  // Same choices as the original daily flow: time (8 / 15 / 22 min), intensity and equipment.
   const minutes = dailyMinutes();
+  const intensity = dailyIntensity();
   const equipment = st.settings.dailyEquipment ?? st.profile.equipment;
-  const seed = Number(new Date().toISOString().slice(0, 10).replaceAll("-", "")) + minutes * 7 + (memory.dailyShuffle ?? 0);
-  const p = E.generateProtocol({ kind: "daily", minutes, equipment, seed, title: "Votre flow du jour" });
+  const seed = Number(new Date().toISOString().slice(0, 10).replaceAll("-", "")) + minutes * 7 + intensity * 13 + (memory.dailyShuffle ?? 0);
+  const p = E.generateProtocol({ kind: "daily", minutes, intensity, equipment, seed, title: "Flow personnalisé" });
   memory.protocols.daily = p;
   protocolView(p, {
     id: "daily",
-    header: `<div class="card col" style="margin-top:14px">
-      <div class="small muted">Votre temps disponible</div><div class="seg">${durations.map((m) => `<button class="${m === minutes ? "on" : ""}" data-a="dmin" data-v="${m}">${m} min</button>`).join("")}</div>
-      <div class="small muted">Votre équipement</div><div class="chips">${Object.entries(TOOLS).map(([k, v]) => `<button class="chip ${equipment.includes(k) ? "on" : ""}" data-a="dgear" data-id="${k}">${v.icon} ${esc(v.label)}</button>`).join("")}</div></div>`,
-    extra: {
-      dmin: (el) => { E.update((s) => (s.settings.dailyMinutes = Number(el.dataset.v))); daily(); },
-      dgear: (el) => { E.update((s) => { const g = [...(s.settings.dailyEquipment ?? s.profile.equipment)]; toggle(g, el.dataset.id); s.settings.dailyEquipment = g; }); daily(); },
-    },
-    onShuffle: () => { memory.dailyShuffle = (memory.dailyShuffle ?? 0) + 1; daily(); },
+    header: flowSettings(minutes, equipment, intensity),
+    extra: flowHandlers(flow),
+    onShuffle: () => { memory.dailyShuffle = (memory.dailyShuffle ?? 0) + 1; flow(); },
+  });
+}
+
+// Sport-specific routine to do at home (« Essentiels » in 5.x): the zones the sport loads the most.
+function essentials(parts) {
+  const sp = sportById(parts[1]);
+  if (!sp) return go("/daily", { replace: true });
+  const st = E.S();
+  const minutes = dailyMinutes();
+  const intensity = dailyIntensity();
+  const equipment = st.settings.dailyEquipment ?? st.profile.equipment;
+  const seed = Number(new Date().toISOString().slice(0, 10).replaceAll("-", "")) + sp.id.length * 101 + minutes + (memory.essShuffle ?? 0);
+  const p = E.generateProtocol({ kind: "daily", minutes, intensity, equipment, zones: sportZones(sp.id), seed, title: `Essentiels · ${sp.label}` });
+  p.kind = "essentials";
+  memory.protocols[`ess-${sp.id}`] = p;
+  protocolView(p, {
+    id: `ess-${sp.id}`,
+    header: `<p class="small muted" style="margin:10px 0 0">Routine de mobilité spécifique au ${esc(sp.label.toLowerCase())}, à faire chez vous.</p>${flowSettings(minutes, equipment, intensity)}`,
+    extra: flowHandlers(() => essentials(parts)),
+    onShuffle: () => { memory.essShuffle = (memory.essShuffle ?? 0) + 1; essentials(parts); },
   });
 }
 
 // ---------- Protocol builder ----------
 const bd = { kind: null, step: 0, d: null };
-function builder(parts) {
+function builder(parts, params = {}) {
   const kind = parts[1];
-  if (bd.kind !== kind) { bd.kind = kind; bd.step = 0; bd.d = { sport: null, movements: [], zones: [], minutes: 10, equipment: [...E.S().profile.equipment] }; }
+  if (bd.kind !== kind) {
+    // Coming from the weekly program, the sport is already known: skip the activity step.
+    const sport = sportById(params.sport) ? params.sport : null;
+    bd.kind = kind; bd.step = sport ? 1 : 0; bd.d = { sport, movements: [], zones: [], minutes: 10, equipment: [...E.S().profile.equipment] };
+  }
   const d = bd.d;
   const steps = kind === "zones" ? ["zones", "duration", "equipment", "resume"] : ["activity", d.sport === "_zones" ? "zones" : "movements", "duration", "equipment", "resume"];
   const s = steps[bd.step];
@@ -281,7 +333,7 @@ function builder(parts) {
   }
   root.innerHTML = `<div class="screen full">${topbar(title)}<div class="progress"><i style="width:${((bd.step + 1) / steps.length) * 100}%"></i></div>${body}<div style="height:90px"></div>
     <div class="sticky-cta"><button class="btn" data-a="next" ${ok ? "" : "disabled"}>${s === "resume" ? "Générer mon protocole" : "Continuer"}</button></div></div>`;
-  const rerender = () => builder(parts);
+  const rerender = () => builder(parts, params);
   on({
     back: () => (bd.step ? (bd.step--, rerender()) : (bd.kind = null, back())),
     sport: (el) => { d.sport = el.dataset.id; rerender(); },
@@ -327,7 +379,7 @@ function sportZones(id) {
 // ---------- Protocol detail ----------
 function resolveProtocol(id) {
   const st = E.S();
-  if (id === "tmp" || id === "daily") return memory.protocols[id];
+  if (id === "tmp" || id === "daily" || id.startsWith("ess-")) return memory.protocols[id];
   if (id === "favorites") return { id: "favorites", kind: "favorites", title: "Vos favoris", items: st.favorites.filter(exById).map((exId) => ({ exId, sec: exById(exId).sec })) };
   if (id.startsWith("classic-")) return E.classicProtocol(id.slice(8));
   if (id.startsWith("p-")) {
@@ -343,7 +395,7 @@ function protocolView(p, { id, header = "", extra = {}, onShuffle } = {}) {
   const hue = p.hue ?? (p.kind === "recover" ? 170 : p.kind === "activate" ? 28 : 222);
   root.innerHTML = `<div class="screen">
     ${topbar("", `<div class="row" style="gap:6px">${personal ? '<button class="iconbtn" data-a="share" aria-label="Partager">⤴</button>' : ""}${personal || id === "favorites" || id === "tmp" ? '<button class="iconbtn" data-a="more" aria-label="Options">⋯</button>' : '<span style="width:40px"></span>'}</div>`)}
-    <div class="hero" style="min-height:150px;${gradient(hue)}"><span class="badge">${esc({ daily: "Quotidien", activate: "Activation", recover: "Récupération", zones: "Zones du corps", classic: "Flow classique", personal: "Protocole perso", favorites: "Favoris" }[p.kind] ?? "")}</span>
+    <div class="hero" style="min-height:150px;${gradient(hue)}"><span class="badge">${esc({ daily: "Quotidien", activate: "Activation", recover: "Récupération", zones: "Zones du corps", classic: "Flow classique", essentials: "Essentiels", personal: "Protocole perso", favorites: "Favoris" }[p.kind] ?? "")}</span>
       <h1 style="font-size:26px">${esc(p.title)}</h1>
       <div class="meta" style="color:#dfe6ff">${p.items.length} exercices · ${fmtMin(E.protocolSeconds(p))}${p.author ? ` · par ${esc(p.author)}` : ""}</div></div>
     ${header}
@@ -542,10 +594,11 @@ function library(parts, params) {
       </div><button class="btn sec" style="margin-top:14px" data-a="newproto">＋ Créer un nouveau protocole</button>
       <p class="small muted center">Créez, modifiez et partagez vos propres protocoles.</p>`;
   }
-  root.innerHTML = `<div class="screen"><h1 style="margin:6px 0 14px">Bibliothèque</h1>
+  root.innerHTML = `<div class="screen full">${topbar("Bibliothèque")}
     <div class="seg"><button class="${tab === "ex" ? "on" : ""}" data-a="tab" data-v="ex">Exercices</button><button class="${tab === "perso" ? "on" : ""}" data-a="tab" data-v="perso">Mes protocoles</button></div>
     ${body}</div>`;
   on({
+    back,
     tab: (el) => go(`/library?tab=${el.dataset.v}`, { replace: true }),
     cat: (el) => { lib.cat = el.dataset.v || null; render(); },
     noequip: () => { lib.noEquip = !lib.noEquip; render(); },
@@ -593,6 +646,133 @@ function picker(parts) {
   scrollTo(0, y);
 }
 
+// ---------- Dashboard ----------
+// 5.x « Tableau de bord »: mobility score, mobility time, mobility focus per main
+// sport and mobility level per sport, each card opening its detail screen.
+const LEVELS5 = [[40, "Risqué", "#ef6a6a"], [55, "Limitant", "#f08a4c"], [70, "Passable", "#f0c44c"], [85, "Bien", "#7fd07a"], [101, "Optimal", "#49c98b"]];
+function sportLevel(sp, test) {
+  const keys = Object.keys(FOCUS).filter((f) => test.scores[f]);
+  const w = keys.reduce((a, f) => a + (sp.demand[f] ?? 1), 0);
+  const score = Math.round(keys.reduce((a, f) => a + (sp.demand[f] ?? 1) * test.scores[f].score, 0) / (w || 1));
+  const i = LEVELS5.findIndex(([max]) => score < max);
+  return { score, i, label: LEVELS5[i][1], color: LEVELS5[i][2] };
+}
+function sportFocus(sp, test) {
+  const shares = E.sessionShares(test, Object.keys(FOCUS), [sp.demand]);
+  return Object.entries(shares).sort((a, b) => b[1] - a[1])[0][0];
+}
+function dashboard() {
+  const st = E.S();
+  const test = E.latestTest();
+  const total = E.totalSeconds();
+  const first = st.sessions[0]?.date;
+  const main = (st.profile.mainSports.length ? st.profile.mainSports : st.profile.sports.slice(0, 2)).map(sportById).filter(Boolean);
+  const sports = homeSports();
+  const ws = +E.startOfWeek();
+  const week = ["L", "M", "M", "J", "V", "S", "D"].map((l, i) => [l, E.secondsBetween(ws + i * 864e5, ws + (i + 1) * 864e5)]);
+  const wmax = Math.max(60, ...week.map((w) => w[1]));
+  const ch = E.challengeProgress();
+  root.innerHTML = `<div class="screen">
+    <h1 style="margin:6px 0 14px">Tableau de bord</h1>
+    <div class="row" style="gap:12px;margin-bottom:16px"><div class="avatar">${esc((st.profile.name || "?")[0].toUpperCase())}</div>
+      <div class="grow"><b>${esc(st.profile.name || "Utilisateur")}</b><div class="small muted">Membre depuis le ${fmtDate(st.profile.createdAt)}</div></div></div>
+    <div class="dashgrid">
+      <button class="card tap dcard" data-a="score"><div class="xs muted">Score de mobilité</div>
+        ${test ? `<div class="row" style="margin-top:8px">${ring(test.global / 100, { size: 64, stroke: 7, color: scoreColor(test.global), label: `<b>${test.global}</b>` })}<div class="small muted">${E.levelLabel(test.global)}<br>${fmtDate(test.date)}</div></div>`
+          : `<div class="small muted" style="margin-top:8px">Testez votre mobilité pour révéler votre score</div><span class="badge accent" style="margin-top:10px">Faire le test</span>`}
+      </button>
+      <button class="card tap dcard" data-a="time"><div class="xs muted">Temps de mobilité</div>
+        <b style="font-size:22px;display:block;margin-top:8px">${fmtHours(total)}</b>
+        <div class="small muted">${first ? `depuis le ${fmtDate(first)}` : "Réalisez des protocoles pour l'augmenter"}</div>
+        <div class="minibars">${week.map(([l, v]) => `<i style="height:${Math.max(6, (v / wmax) * 100)}%;opacity:${v ? 1 : 0.25}"></i>`).join("")}</div>
+      </button>
+    </div>
+    <div class="section"><div class="row between"><h2>Focus de mobilité</h2><button class="small accent" data-a="score">Détails</button></div>
+      ${test ? `<div class="list">${(main.length ? main : [null]).map((sp, k) => { const f = sp ? sportFocus(sp, test) : E.mobilityFocus()[0]; return `<div class="item"><div class="thumb" style="${gradient(200 + k * 60)}"><b>${k + 1}</b></div><div class="grow"><b>${FOCUS[f].label}</b><div class="small muted">${sp ? `Sport principal ${k + 1} · ${esc(sp.label)}` : "Pour l'ensemble de vos protocoles"}</div></div></div>`; }).join("")}</div>`
+        : `<div class="card small muted">Faites le test de mobilité pour révéler votre Focus de mobilité pour chaque sport que vous pratiquez.</div>`}
+    </div>
+    <div class="section"><div class="row between"><h2>Niveaux de mobilité</h2></div>
+      ${!sports.length ? `<div class="card small muted">Ajoutez vos sports et testez votre mobilité pour découvrir vos niveaux de mobilité par sport.</div>`
+        : !test ? `<div class="card small muted">Basés sur votre score de mobilité : faites le test pour les révéler.</div>`
+        : `<div class="list">${sports.map((sp) => { const l = sportLevel(sp, test); return `<div class="card"><div class="row between"><b>${esc(sp.label)}</b><span class="small" style="color:${l.color}">${l.label}</span></div><div class="levelbar">${LEVELS5.map(([, , c], i) => `<i style="background:${i <= l.i ? l.color : "var(--card2)"}"></i>`).join("")}</div></div>`; }).join("")}
+          <div class="row between xs muted" style="text-transform:none;letter-spacing:0">${LEVELS5.map(([, lab]) => `<span>${lab}</span>`).join("")}</div></div>`}
+    </div>
+    <div class="section list">
+      ${ch ? challengeCard(ch).replace("section ", "") : `<button class="item" data-a="challenge"><span style="width:28px;text-align:center">🏆</span><div class="grow"><b>Challenge</b><div class="small muted">Atteignez un objectif d'heures en 30 jours</div></div><span class="muted">›</span></button>`}
+      <button class="item" data-a="time"><span style="width:28px;text-align:center">🏅</span><div class="grow"><b>Récompenses</b><div class="small muted">${MEDALS.filter((m) => E.totalHours() >= m).length} / ${MEDALS.length} paliers atteints</div></div><span class="muted">›</span></button>
+    </div>
+  </div>`;
+  on({ score: () => go(test ? "/score" : "/test"), time: () => go("/progress"), challenge: () => go("/challenge") });
+}
+
+// ---------- Weekly program ----------
+const pg = { edit: null };
+function program() {
+  const st = E.S();
+  const prog = st.program;
+  if (!prog || pg.edit) return programConfig();
+  const ws = P.weekStart();
+  const weekIndex = Math.max(0, Math.round((+ws - +P.weekStart(new Date(prog.createdAt))) / (7 * 864e5)));
+  const { deload, days } = P.generateWeek(prog.config, { weekIndex });
+  const today = (new Date().getDay() + 6) % 7;
+  const doneOn = (i) => E.secondsBetween(+ws + i * 864e5, +ws + (i + 1) * 864e5) > 0;
+  const total = days.reduce((a, d) => a + d.items.reduce((b, it) => b + it.minutes, 0), 0);
+  root.innerHTML = `<div class="screen">
+    <div class="row between" style="margin:6px 0 4px"><h1>Programme</h1><button class="small accent" data-a="reconf">Reconfigurer</button></div>
+    <div class="small muted">Semaine du ${ws.toLocaleDateString("fr-FR", { day: "numeric", month: "long" })} · ${P.LEVELS[prog.config.level].label} · ${fmtMin(total * 60)}</div>
+    ${deload ? `<div class="card small" style="margin-top:12px;background:#1d2a24">Semaine de <b>décharge</b> : des flows plus courts pour laisser le corps assimiler.</div>` : ""}
+    <div class="weekstrip">${days.map((d) => `<a href="#day-${d.index}" class="${d.index === today ? "on" : ""} ${doneOn(d.index) ? "done" : ""}"><span>${d.day}</span><i>${doneOn(d.index) ? "✓" : d.rest ? "–" : d.items.length}</i></a>`).join("")}</div>
+    <div class="list" style="margin-top:6px">${days.map((d) => `<div class="card dayc ${d.index === today ? "today" : ""}" id="day-${d.index}">
+      <div class="row between"><b>${d.day}${d.index === today ? " · aujourd'hui" : ""}</b>${doneOn(d.index) ? '<span class="small" style="color:var(--ok)">Fait ✓</span>' : ""}</div>
+      ${d.rest ? '<div class="small muted" style="margin-top:6px">Repos</div>' : d.items.map((it, k) => `<button class="pitem" data-a="open" data-d="${d.index}" data-k="${k}"><div class="grow"><b>${esc(P.itemTitle(it))}</b><div class="small muted">${it.minutes} min${it.mandatory ? " · Obligatoire" : ""}</div></div><span class="muted">›</span></button>`).join("")}
+    </div>`).join("")}</div>
+  </div>`;
+  on({
+    reconf: () => { pg.edit = structuredClone(prog.config); program(); },
+    open: (el) => { const it = days[Number(el.dataset.d)].items[Number(el.dataset.k)]; go(P.TYPES[it.type].route(it)); },
+  });
+}
+function programConfig() {
+  const st = E.S();
+  if (!homeSports().length) {
+    root.innerHTML = `<div class="screen"><h1 style="margin:6px 0 14px">Programme</h1><div class="card col"><b>Configurer mon programme</b><div class="small muted">Ajoutez vos sports pour générer votre programme de mobilité.</div><button class="btn" data-a="sports">Ajouter mes sports</button></div></div>`;
+    return on({ sports: () => go("/edit/sports") });
+  }
+  pg.edit ??= P.defaultConfig(st.profile);
+  const c = pg.edit;
+  const errs = P.configErrors(c);
+  const y = scrollY;
+  const dayChips = (sel, a, extra = "") => `<div class="daychips">${P.DAYS.map((l, i) => `<button class="${sel.includes(i) ? "on" : ""}" data-a="${a}" data-i="${i}" ${extra}>${l}</button>`).join("")}</div>`;
+  root.innerHTML = `<div class="screen">
+    <div class="row between" style="margin:6px 0 14px"><h1>Configurer mon programme</h1>${st.program ? '<button class="iconbtn" data-a="cancel" aria-label="Fermer">✕</button>' : ""}</div>
+    <h3>Objectif principal</h3>
+    <div class="chips" style="margin:10px 0 16px">${GOALS.map((g) => `<button class="chip ${c.goal1 === g.id ? "on" : ""}" data-a="g1" data-id="${g.id}">${esc(g.label)}</button>`).join("")}</div>
+    <h3>Objectif secondaire</h3>
+    <div class="chips" style="margin:10px 0 16px"><button class="chip ${!c.goal2 ? "on" : ""}" data-a="g2" data-id="">Aucun</button>${GOALS.filter((g) => g.id !== c.goal1).map((g) => `<button class="chip ${c.goal2 === g.id ? "on" : ""}" data-a="g2" data-id="${g.id}">${esc(g.label)}</button>`).join("")}</div>
+    <h3>Niveau d'engagement</h3>
+    <div class="list" style="margin:10px 0 16px">${Object.entries(P.LEVELS).map(([k, l]) => `<button class="opt ${c.level === k ? "on" : ""}" data-a="lvl" data-id="${k}"><span class="check">${c.level === k ? "✓" : ""}</span><div class="grow"><b>${l.label}</b><div class="small muted">${l.sub} · flows de ${l.homeMin} min</div></div></button>`).join("")}</div>
+    <h3>Jours où je peux m'entraîner à la maison</h3>
+    <div class="small muted" style="margin-top:4px">Sélectionnez au moins ${P.LEVELS[c.level].minHomeDays} jours.</div>
+    ${dayChips(c.homeDays, "home")}
+    <h3 style="margin-top:16px">Jours d'entraînement par sport</h3>
+    ${Object.keys(c.training).map((id) => `<div style="margin-top:10px"><div class="small">${esc(P.sportLabel(id))}</div>${dayChips(c.training[id], "train", `data-s="${id}"`)}</div>`).join("") || '<div class="small muted">Définissez vos sports principaux dans votre profil.</div>'}
+    ${errs.length ? `<div class="small" style="color:var(--warn);margin-top:14px">${errs.map(esc).join("<br>")}</div>` : ""}
+    <div style="height:90px"></div>
+    <div class="sticky-cta" style="bottom:calc(var(--safe-b) + 64px)"><button class="btn" data-a="gen" ${errs.length ? "disabled" : ""}>Générer mon programme</button></div>
+  </div>`;
+  scrollTo(0, y);
+  const tg = (arr, i) => { const k = arr.indexOf(i); if (k >= 0) arr.splice(k, 1); else arr.push(i); arr.sort(); };
+  on({
+    g1: (el) => { c.goal1 = el.dataset.id; if (c.goal2 === c.goal1) c.goal2 = null; programConfig(); },
+    g2: (el) => { c.goal2 = el.dataset.id || null; programConfig(); },
+    lvl: (el) => { c.level = el.dataset.id; programConfig(); },
+    home: (el) => { tg(c.homeDays, Number(el.dataset.i)); programConfig(); },
+    train: (el) => { tg(c.training[el.dataset.s], Number(el.dataset.i)); programConfig(); },
+    cancel: () => { pg.edit = null; program(); },
+    gen: () => { E.update((s) => (s.program = { config: structuredClone(c), createdAt: Date.now() })); pg.edit = null; haptic([10, 30, 10]); toast("Programme généré"); scrollTo(0, 0); program(); },
+  });
+}
+
 // ---------- Progress ----------
 function progress(parts, params) {
   const st = E.S();
@@ -615,7 +795,7 @@ function progress(parts, params) {
   const distTotal = Object.values(dist).reduce((a, b) => a + b, 0);
   const hours = E.totalHours();
   const ch = E.challengeProgress();
-  root.innerHTML = `<div class="screen"><h1 style="margin:6px 0 14px">Progrès</h1>
+  root.innerHTML = `<div class="screen full">${topbar("Temps de mobilité")}
     <div class="card">
       <div class="row between"><div><div class="xs muted">Temps de mobilisation</div><b style="font-size:24px">${fmtHours(periodTotal)}</b></div></div>
       <div class="seg" style="margin:12px 0">${[["week", "Semaine"], ["month", "Mois"], ["year", "Année"]].map(([k, l]) => `<button class="${range === k ? "on" : ""}" data-a="range" data-v="${k}">${l}</button>`).join("")}</div>
@@ -637,7 +817,7 @@ function progress(parts, params) {
     <div class="section"><div class="row between"><h2>Historique</h2></div>
       <div class="list">${st.sessions.slice(-10).reverse().map((s) => `<div class="item"><div class="grow"><b>${esc(s.title)}</b><div class="small muted">${fmtDate(s.date)}</div></div><span class="small">${fmtHours(s.sec)}</span></div>`).join("") || '<div class="card small muted">Aucune séance pour l\'instant.</div>'}</div></div>
   </div>`;
-  on({ range: (el) => go(`/progress?r=${el.dataset.v}`, { replace: true }), challenge: () => go("/challenge") });
+  on({ back, range: (el) => go(`/progress?r=${el.dataset.v}`, { replace: true }), challenge: () => go("/challenge") });
 }
 
 // ---------- Challenge ----------
@@ -673,7 +853,7 @@ function challenge() {
     startch: () => { E.update((s) => (s.challenge = { goalH: chs.goal, start: Date.now(), status: "active" })); haptic([20, 40, 20]); confetti(); challenge(); },
     cancelch: async () => { if (await confirmDialog({ title: "Voulez-vous vraiment annuler ce challenge ?", ok: "Oui, annuler", cancel: "Non, je continue", danger: true })) { E.update((s) => (s.challenge = null)); challenge(); } },
     newch: () => { E.update((s) => (s.challenge = null)); challenge(); },
-    daily: () => go("/daily"),
+    daily: () => go("/flow"),
   });
   root.oninput = (e) => { if (e.target.matches("[data-goal]")) { chs.goal = Number(e.target.value); challenge(); $("[data-goal]")?.focus(); } };
 }
@@ -742,7 +922,7 @@ function editScreen(parts) {
 
 // ---------- Route table ----------
 const ROUTES = {
-  welcome, home, daily,
+  welcome, home, daily, flow, essentials, dashboard, program,
   build: builder,
   protocol: (parts) => {
     const p = resolveWithMemory(parts[1]);

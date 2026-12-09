@@ -36,24 +36,33 @@ de l'XAPK fourni :
 | Textes FR des écrans | chaînes UTF-16 du bundle |
 | Structure visuelle | images RN empaquetées (`res/drawable-*/assets_images_*`), dont des maquettes d'écrans (`featurespresentation_*`) |
 
-Limite : je n'ai pas décompilé le bytecode Hermes. L'installation d'un décompilateur
-tiers a été bloquée par l'environnement. L'enchaînement exact des écrans est donc
-**déduit** des clés i18n et des maquettes. Il n'a pas été observé en exécution.
+Mise à jour (déc. 2026) : le bytecode Hermes a été décompilé avec `hermes-dec`, ce qui
+donne les groupes de navigation et leurs écrans (`ProtocolsGroup`, `DashboardGroup`,
+`LibraryGroup`, `MobilityTestGroup`, `ChallengeGroup`, `ReminderGroup`, `SettingsGroup`,
+`RewardGroup`…) et la barre d'onglets (Accueil, Programme, Tableau de bord, Profil).
+L'app a aussi tourné dans un émulateur Android x86_64 sans accélération (traduction
+ARM, plus de 15 min de démarrage) : seuls l'écran de bienvenue et son carrousel ont pu
+être observés, la suite exige un compte sur le serveur d'origine.
 
 ## Cartographie UX (app d'origine → Flowmo)
 
 | Parcours d'origine (clés observées) | Écran Flowmo |
 |---|---|
 | `onboarding.goalsSelection` → `addSports` → `classifySports` (2 sports principaux) → `equipmentsSelection` → `successOnboarding` | `#/welcome` (6 étapes) |
-| Accueil : salutation selon l'heure (`goodMorning/Afternoon/Evening`), flow quotidien, Activation / Récupération, Par zones du corps, Flows classiques (matin, bureau, bas du dos, rotation, sommeil, voyage) | `#/home` |
-| Flow quotidien avec durée et intensité « Calme / Standard / Dynamique », adapté aux sports principaux et au Focus de mobilité | `#/daily` |
+| Onglets 5.x : Accueil (protocoles), Programme (`Recommendation`), Tableau de bord (`Dashboard`), Profil | barre d'onglets |
+| Accueil : « Bonjour, prénom », avatar vers le profil, 4 grandes cartes Quotidien / Activation / Récupération / Bibliothèque (`protocol-card-*`), Essentiels par sport | `#/home` |
+| Quotidien : Flow personnalisé, Par zones du corps, Essentiels (routine par sport), Flows classiques (réveil, bureau, bas du dos, rotation, sommeil, voyage) | `#/daily` |
+| Flow personnalisé : durée 8 / 15 / 22 min, intensité « Calme / Standard / Dynamique », équipement | `#/flow` |
+| Essentiels : routine à la maison ciblée sur les zones que le sport sollicite le plus | `#/essentials/:sport` |
+| Programme (`recommendation.*`) : objectif principal et secondaire, jours à la maison, niveau Léger / Standard / Pro, jours d'entraînement par sport → semaine jour par jour (durées, « Obligatoire », Repos, semaine de décharge, Reconfigurer). Les règles de remplissage tournaient sur le serveur : celles de `js/program.js` sont les nôtres | `#/program` |
+| Tableau de bord (`dashboard.*`) : membre depuis, Score de mobilité, Temps de mobilité, Focus de mobilité par sport principal, Niveaux de mobilité par sport (Risqué → Optimal) | `#/dashboard` |
 | `protocolBuilder` : activité → mouvements de l'entraînement → zones (carte du corps + raccourcis) → durée → équipement (modale « équipement requis » pour la Récupération) → récapitulatif | `#/build/activate`, `#/build/recover`, `#/build/zones` |
 | Détail d'un protocole : équipement nécessaire, **Démarrer** + **Mélanger**, liste d'exercices avec menu ⋮ | `#/protocol/:id` |
 | Lecteur : « Chaque côté », changement de côté, transitions, consignes, PiP | lecteur plein écran (`js/player.js`) |
 | Test de mobilité : 10 positions notées par l'utilisateur, 5 zones, score calculé sur l'appareil avec les points, coefficients et maxima de l'APK 2.0.5 (voir [Score du test](#score-du-test)) | `#/test` |
 | Résultats : score global, score par zone, point faible ou profil équilibré, Focus de mobilité (2 priorités en %), projection, partage d'image | `#/score` |
 | Favoris, protocoles personnels (créer, éditer, dupliquer, partager ; « le partage crée une copie ») | `#/library?tab=perso`, `#/pick/:id`, `#/import?d=…` |
-| Temps de mobilisation hebdo / mensuel / annuel, répartition par zone, médailles (1 h → 1000 h) | `#/progress` |
+| Temps de mobilisation hebdo / mensuel / annuel, répartition par zone, médailles (1 h → 1000 h), ouvert depuis le tableau de bord | `#/progress` |
 | Challenge sur 30 jours (« Combien d'heures… »), trophées de bronze à diamant noir, annulation confirmée | `#/challenge` |
 | Rappels : jours, heure, suppression | `#/reminders` |
 

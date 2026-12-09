@@ -1,7 +1,7 @@
 // App-shell cache: the whole app works offline after the first visit.
-const CACHE = "flowmo-v3";
+const CACHE = "flowmo-v4";
 const SHELL = ["./", "index.html", "styles.css", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png",
-  "js/app.js", "js/data.js", "js/engine.js", "js/ui.js", "js/player.js", "js/test.js", "js/score.js", "js/reminders.js", "js/pwa.js"];
+  "js/app.js", "js/data.js", "js/engine.js", "js/ui.js", "js/player.js", "js/test.js", "js/score.js", "js/reminders.js", "js/pwa.js", "js/program.js"];
 
 self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));

@@ -178,3 +178,30 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .ok { color: var(--ok); } .ko { color: var(--bad); } .partial { color: var(--warn); }
 .pill-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
 .confetti { position: fixed; inset: 0; pointer-events: none; z-index: 70; }
+
+/* 5.x layout: home cards, dashboard, weekly program */
+.avatar { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; background: linear-gradient(135deg, var(--accent), #7b5cf0); flex: none; }
+.homegrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.homecard { position: relative; aspect-ratio: 3 / 4; border-radius: 20px; overflow: hidden; padding: 14px; display: flex; flex-direction: column; justify-content: flex-end; text-align: left; transition: transform 0.12s; }
+.homecard:active { transform: scale(0.97); }
+.homecard::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 40%, rgba(0, 0, 0, 0.7)); }
+.homecard > * { position: relative; z-index: 1; }
+.homecard b { font-size: 19px; }
+.homecard span { font-size: 13px; opacity: 0.8; }
+.dashgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.dcard { text-align: left; display: flex; flex-direction: column; align-items: flex-start; min-height: 150px; }
+.minibars { display: flex; align-items: flex-end; gap: 4px; height: 34px; margin-top: auto; width: 100%; }
+.minibars i { flex: 1; background: var(--accent); border-radius: 3px; }
+.levelbar { display: flex; gap: 4px; margin-top: 10px; }
+.levelbar i { flex: 1; height: 6px; border-radius: 3px; }
+.weekstrip { display: flex; gap: 6px; margin: 16px 0 8px; }
+.weekstrip a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 0; border-radius: 12px; background: var(--card); color: var(--muted); text-decoration: none; font-size: 12px; }
+.weekstrip a i { font-style: normal; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--card2); color: var(--text); font-size: 12px; }
+.weekstrip a.on { background: #1d2440; color: var(--text); }
+.weekstrip a.done i { background: var(--ok); color: #08130d; }
+.dayc.today { border-color: var(--accent); }
+.dayc { scroll-margin-top: 16px; }
+.pitem { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 10px 0 2px; border-top: 1px solid var(--line); margin-top: 10px; }
+.daychips { display: flex; gap: 6px; margin-top: 8px; }
+.daychips button { flex: 1; padding: 10px 0; border-radius: 10px; background: var(--card); border: 1px solid var(--line); font-size: 13px; }
+.daychips button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
