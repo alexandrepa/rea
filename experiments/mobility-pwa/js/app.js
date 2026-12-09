@@ -1,4 +1,4 @@
-import { ZONES, ZONE_SHORTCUTS, FOCUS, EQUIPMENT, GOALS, SPORTS, sportById, MOVEMENTS, EXERCISES, exById, KIND_LABEL, INTENSITIES, DURATIONS, CLASSIC_FLOWS, MEDALS, TROPHY_TIERS, tierFor } from "./data.js";
+import { ZONES, ZONE_SHORTCUTS, FOCUS, TOOLS, CATEGORIES, GOALS, SPORTS, sportById, MOVEMENTS, MOVEMENT_FAMILIES, movementById, EXERCISES, exById, DURATIONS, CLASSIC_FLOWS, MEDALS, TROPHY_TIERS, tierFor } from "./data.js";
 import * as E from "./engine.js";
 import { esc, $, fmtMin, fmtHours, fmtDate, icon, thumb, gradient, exerciseRow, ring, scoreColor, bodyMap, sheet, confirmDialog, toast, haptic, equipLabel, zoneList, confetti } from "./ui.js";
 import { openPlayer } from "./player.js";
@@ -135,7 +135,7 @@ function classifyBody(d) {
 }
 function equipmentBody(selected) {
   return `<h1 class="steptitle">Quel équipement avez-vous ?</h1><p class="muted">Sélectionnez le matériel dont vous disposez. Aucun matériel ? Les protocoles s'adaptent.</p>
-    <div class="list" style="margin-top:14px">${Object.entries(EQUIPMENT).filter(([k]) => k !== "wall").map(([k, v]) => `<button class="opt ${selected.includes(k) ? "on" : ""}" data-a="equip" data-id="${k}"><span class="check">${selected.includes(k) ? "✓" : ""}</span><span style="width:22px;text-align:center">${v.icon}</span>${v.label}</button>`).join("")}</div>`;
+    <div class="list" style="margin-top:14px">${Object.entries(TOOLS).map(([k, v]) => `<button class="opt ${selected.includes(k) ? "on" : ""}" data-a="equip" data-id="${k}"><span class="check">${selected.includes(k) ? "✓" : ""}</span><span style="width:22px;text-align:center">${v.icon}</span>${v.label}</button>`).join("")}</div>`;
 }
 
 // ---------- Home ----------
@@ -167,7 +167,7 @@ function home() {
         <span class="badge accent">Quotidien</span>
         <h2 style="font-size:24px">Votre flow du jour</h2>
         <div class="small" style="opacity:.85">${main.length ? `Adapté à ${esc(main.join(" & "))}` : "Adapté à votre profil"}${test ? ` · Focus : ${E.mobilityFocus().map((f) => FOCUS[f].label).join(", ")}` : ""}</div>
-        <div class="row" style="margin-top:12px"><span class="badge">⏱ ${st.settings.dailyMinutes ?? 10} min</span><span class="badge">${INTENSITIES.find((i) => i.id === (st.settings.dailyIntensity ?? 2)).label}</span></div>
+        <div class="row" style="margin-top:12px"><span class="badge">⏱ ${st.settings.dailyMinutes ?? 10} min</span></div>
       </div>
     </div>
     <div class="section"><div class="row between"><h2>Autour de l'entraînement</h2></div>
@@ -206,19 +206,16 @@ function challengeCard(ch) {
 // ---------- Daily flow ----------
 function daily() {
   const st = E.S();
-  const minutes = st.settings.dailyMinutes ?? 10, intensity = st.settings.dailyIntensity ?? 2;
-  const seed = Number(new Date().toISOString().slice(0, 10).replaceAll("-", "")) + minutes * 7 + intensity + (memory.dailyShuffle ?? 0);
-  const p = E.generateProtocol({ kind: "daily", minutes, intensity, seed, title: "Votre flow du jour" });
+  const minutes = st.settings.dailyMinutes ?? 10;
+  const seed = Number(new Date().toISOString().slice(0, 10).replaceAll("-", "")) + minutes * 7 + (memory.dailyShuffle ?? 0);
+  const p = E.generateProtocol({ kind: "daily", minutes, seed, title: "Votre flow du jour" });
   memory.protocols.daily = p;
   protocolView(p, {
     id: "daily",
     header: `<div class="card col" style="margin-top:14px">
-      <div class="small muted">Durée</div><div class="seg">${DURATIONS.map((m) => `<button class="${m === minutes ? "on" : ""}" data-a="dmin" data-v="${m}">${m} min</button>`).join("")}</div>
-      <div class="small muted">Intensité de votre protocole</div><div class="seg">${INTENSITIES.map((i) => `<button class="${i.id === intensity ? "on" : ""}" data-a="dint" data-v="${i.id}">${i.label}</button>`).join("")}</div>
-      <div class="small muted">${INTENSITIES.find((i) => i.id === intensity).hint}</div></div>`,
+      <div class="small muted">Durée</div><div class="seg">${DURATIONS.map((m) => `<button class="${m === minutes ? "on" : ""}" data-a="dmin" data-v="${m}">${m} min</button>`).join("")}</div></div>`,
     extra: {
       dmin: (el) => { E.update((s) => (s.settings.dailyMinutes = Number(el.dataset.v))); daily(); },
-      dint: (el) => { E.update((s) => (s.settings.dailyIntensity = Number(el.dataset.v))); daily(); },
     },
     onShuffle: () => { memory.dailyShuffle = (memory.dailyShuffle ?? 0) + 1; daily(); },
   });
@@ -228,7 +225,7 @@ function daily() {
 const bd = { kind: null, step: 0, d: null };
 function builder(parts) {
   const kind = parts[1];
-  if (bd.kind !== kind) { bd.kind = kind; bd.step = 0; bd.d = { sport: null, movements: [], zones: [], minutes: 10, equipment: [...E.S().profile.equipment], intensity: 2 }; }
+  if (bd.kind !== kind) { bd.kind = kind; bd.step = 0; bd.d = { sport: null, movements: [], zones: [], minutes: 10, equipment: [...E.S().profile.equipment] }; }
   const d = bd.d;
   const steps = kind === "zones" ? ["zones", "duration", "equipment", "resume"] : ["activity", d.sport === "_zones" ? "zones" : "movements", "duration", "equipment", "resume"];
   const s = steps[bd.step];
@@ -243,7 +240,9 @@ function builder(parts) {
     ok = !!d.sport;
   } else if (s === "movements") {
     body = `<h1 class="steptitle">${kind === "activate" ? "Les mouvements de votre entraînement" : "Les mouvements effectués"}</h1><p class="muted">Votre protocole ${kind === "activate" ? "préparera" : "ciblera"} les zones sollicitées par ces mouvements. Facultatif.</p>
-      <div class="chips" style="margin-top:12px">${MOVEMENTS.map((m) => `<button class="chip ${d.movements.includes(m.id) ? "on" : ""}" data-a="mov" data-id="${m.id}">${esc(m.label)}</button>`).join("")}</div>`;
+      <input class="field" data-msearch placeholder="Rechercher un mouvement" style="margin:10px 0 4px">
+      ${d.movements.length ? `<div class="small muted" style="margin:8px 0">Choisis : ${esc(d.movements.map((id) => movementById(id).label).join(", "))}</div>` : ""}
+      ${Object.entries(MOVEMENT_FAMILIES).map(([f, label]) => `<div data-mfam><h3 style="margin:16px 0 8px">${label}</h3><div class="chips">${MOVEMENTS.filter((m) => m.family === f).map((m) => `<button class="chip ${d.movements.includes(m.id) ? "on" : ""}" data-a="mov" data-id="${m.id}" data-label="${esc(fold(m.label))}">${esc(m.label)}</button>`).join("")}</div></div>`).join("")}`;
   } else if (s === "zones") {
     body = `<h1 class="steptitle">Vos zones ciblées</h1><p class="muted">Touchez les zones à travailler.</p>
       <div class="chips" style="margin:12px 0">${ZONE_SHORTCUTS.map((z) => `<button class="chip" data-a="short" data-id="${z.id}">${z.label}</button>`).join("")}<button class="chip" data-a="clearz">Effacer</button></div>
@@ -253,18 +252,16 @@ function builder(parts) {
   } else if (s === "duration") {
     const rec = kind === "activate" ? 10 : 15;
     body = `<h1 class="steptitle">Votre temps disponible</h1>
-      <div class="list" style="margin-top:14px">${DURATIONS.map((m) => `<button class="opt ${d.minutes === m ? "on" : ""}" data-a="min" data-v="${m}"><span class="check">${d.minutes === m ? "✓" : ""}</span>${m} minutes${m === rec ? '<span class="badge accent" style="margin-left:auto">Recommandé</span>' : ""}</button>`).join("")}</div>
-      <div class="small muted" style="margin-top:14px">Intensité</div><div class="seg" style="margin-top:6px">${INTENSITIES.map((i) => `<button class="${i.id === d.intensity ? "on" : ""}" data-a="int" data-v="${i.id}">${i.label}</button>`).join("")}</div>`;
+      <div class="list" style="margin-top:14px">${DURATIONS.map((m) => `<button class="opt ${d.minutes === m ? "on" : ""}" data-a="min" data-v="${m}"><span class="check">${d.minutes === m ? "✓" : ""}</span>${m} minutes${m === rec ? '<span class="badge accent" style="margin-left:auto">Recommandé</span>' : ""}</button>`).join("")}</div>`;
   } else if (s === "equipment") {
     body = `${equipmentBody(d.equipment).replace("Quel équipement avez-vous ?", "Votre équipement")}`;
   } else {
     const zones = d.sport === "_zones" || kind === "zones" ? d.zones : null;
     body = `<h1 class="steptitle">Récapitulatif</h1><div class="list" style="margin-top:14px">
       ${d.sport && d.sport !== "_zones" ? `<div class="card row between"><span class="muted">Activité</span><b>${esc(sportById(d.sport).label)}</b></div>` : ""}
-      ${d.movements.length ? `<div class="card row between"><span class="muted">Mouvements</span><b style="text-align:right">${esc(d.movements.map((id) => MOVEMENTS.find((m) => m.id === id).label).join(", "))}</b></div>` : ""}
+      ${d.movements.length ? `<div class="card row between"><span class="muted">Mouvements</span><b style="text-align:right">${esc(d.movements.map((id) => movementById(id).label).join(", "))}</b></div>` : ""}
       ${zones ? `<div class="card row between"><span class="muted">Zones</span><b style="text-align:right">${esc(zoneList(zones))}</b></div>` : ""}
       <div class="card row between"><span class="muted">Durée</span><b>${d.minutes} min</b></div>
-      <div class="card row between"><span class="muted">Intensité</span><b>${INTENSITIES.find((i) => i.id === d.intensity).label}</b></div>
       <div class="card row between"><span class="muted">Équipement</span><b style="text-align:right">${d.equipment.length ? esc(d.equipment.map(equipLabel).join(", ")) : "Aucun"}</b></div>
       ${E.latestTest() ? `<div class="card row between"><span class="muted">Focus de mobilité</span><b>${E.mobilityFocus().map((f) => FOCUS[f].label).join(", ")}</b></div>` : ""}
     </div>`;
@@ -279,10 +276,9 @@ function builder(parts) {
     short: (el) => { d.zones = [...new Set([...d.zones, ...ZONE_SHORTCUTS.find((z) => z.id === el.dataset.id).zones])]; rerender(); },
     clearz: () => { d.zones = []; rerender(); },
     min: (el) => { d.minutes = Number(el.dataset.v); rerender(); },
-    int: (el) => { d.intensity = Number(el.dataset.v); rerender(); },
     equip: (el) => { toggle(d.equipment, el.dataset.id); rerender(); },
     next: async () => {
-      if (s === "equipment" && kind === "recover" && !d.equipment.some((x) => x === "roller" || x === "ball")) {
+      if (s === "equipment" && kind === "recover" && !d.equipment.some((x) => x === "rouleau" || x === "balle")) {
         const goOn = await confirmDialog({ title: "Équipement recommandé", text: "Les protocoles de récupération reposent surtout sur l'auto-massage. Sans rouleau ni balle, votre protocole contiendra uniquement des étirements.", ok: "Continuer quand même", cancel: "Modifier" });
         if (!goOn) return;
       }
@@ -290,14 +286,24 @@ function builder(parts) {
       // Movements drive the engine; without any, fall back to the zones of the sport.
       const byZones = d.sport === "_zones" || kind === "zones";
       const zones = byZones ? d.zones : d.movements.length ? [] : sportZones(d.sport);
-      const p = E.generateProtocol({ kind: kind === "zones" ? "zones" : kind, minutes: d.minutes, intensity: d.intensity, movements: byZones ? [] : d.movements, zones, equipment: d.equipment, title: `${title}${d.sport && d.sport !== "_zones" ? ` · ${sportById(d.sport).label}` : ""}` });
+      const p = E.generateProtocol({ kind: kind === "zones" ? "zones" : kind, minutes: d.minutes, movements: byZones ? [] : d.movements, zones, equipment: d.equipment, title: `${title}${d.sport && d.sport !== "_zones" ? ` · ${sportById(d.sport).label}` : ""}` });
       memory.protocols.tmp = p;
       bd.kind = null;
       go("/protocol/tmp", { replace: true });
     },
   });
   root.querySelectorAll(".bodymap .z").forEach((z) => z.addEventListener("click", () => { toggle(d.zones, z.dataset.zone); rerender(); }));
+  root.oninput = (e) => {
+    if (!e.target.matches("[data-msearch]")) return;
+    const q = fold(e.target.value);
+    root.querySelectorAll("[data-mfam]").forEach((fam) => {
+      let any = false;
+      fam.querySelectorAll(".chip").forEach((c) => { c.hidden = !c.dataset.label.includes(q); any ||= !c.hidden; });
+      fam.hidden = !any;
+    });
+  };
 }
+const fold = (s) => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
 function sportZones(id) {
   const sp = sportById(id);
   if (!sp) return [];
@@ -319,7 +325,7 @@ function resolveProtocol(id) {
 }
 function protocolView(p, { id, header = "", extra = {}, onShuffle } = {}) {
   const st = E.S();
-  const equip = E.protocolEquipment(p).filter((k) => k !== "wall");
+  const equip = E.protocolEquipment(p);
   const personal = id.startsWith("p-");
   const hue = p.hue ?? (p.kind === "recover" ? 170 : p.kind === "activate" ? 28 : 222);
   root.innerHTML = `<div class="screen">
@@ -328,7 +334,7 @@ function protocolView(p, { id, header = "", extra = {}, onShuffle } = {}) {
       <h1 style="font-size:26px">${esc(p.title)}</h1>
       <div class="meta" style="color:#dfe6ff">${p.items.length} exercices · ${fmtMin(E.protocolSeconds(p))}${p.author ? ` · par ${esc(p.author)}` : ""}</div></div>
     ${header}
-    ${equip.length ? `<div class="section" style="margin-top:16px"><div class="small muted" style="margin-bottom:8px">Équipement nécessaire</div><div class="chips">${equip.map((k) => `<span class="chip">${EQUIPMENT[k].icon} ${esc(EQUIPMENT[k].label)}</span>`).join("")}</div></div>` : `<div class="small muted" style="margin-top:14px">Aucun équipement nécessaire pour ce protocole</div>`}
+    ${equip.length ? `<div class="section" style="margin-top:16px"><div class="small muted" style="margin-bottom:8px">Équipement nécessaire</div><div class="chips">${equip.map((k) => `<span class="chip">${TOOLS[k].icon} ${esc(TOOLS[k].label)}</span>`).join("")}</div></div>` : `<div class="small muted" style="margin-top:14px">Aucun équipement nécessaire pour ce protocole</div>`}
     <div class="btns" style="margin-top:16px"><button class="btn" data-a="start" ${p.items.length ? "" : "disabled"}>▶ Démarrer</button><button class="btn sec" data-a="shuffle" ${p.items.length > 1 ? "" : "disabled"}>⤨ Mélanger</button></div>
     <div class="list" style="margin-top:16px">${p.items.length ? p.items.map((it, i) => exerciseRow(it, { fav: st.favorites.includes(it.exId), action: `data-a="ex" data-i="${i}"`, extra: `<button class="iconbtn ghost" data-a="exmenu" data-i="${i}" aria-label="Options">⋮</button>` })).join("") : `<div class="card center muted">${id === "favorites" ? "Ajoutez des exercices à vos favoris pour les retrouver en un clic." : "Aucun exercice pour l'instant."}</div>`}</div>
     ${personal ? '<button class="btn sec" style="margin-top:12px" data-a="addex">＋ Ajouter des exercices</button>' : ""}
@@ -362,8 +368,8 @@ function exerciseSheet(exId) {
   const ex = exById(exId);
   const fav = () => E.S().favorites.includes(exId);
   sheet(`<div class="center" style="margin-bottom:12px">${thumb(ex, { size: 96 }).replace('class="thumb"', 'class="thumb" style="margin:0 auto"')}</div>
-    <h2 class="center">${esc(ex.name)}</h2><div class="center small muted" style="margin:4px 0 12px">${KIND_LABEL[ex.kind]} · ${esc(zoneList(ex.zones))} · ${ex.side ? `${ex.sec} s par côté` : fmtMin(ex.sec)}</div>
-    ${ex.equip ? `<div class="chips" style="justify-content:center;margin-bottom:10px"><span class="chip">${EQUIPMENT[ex.equip].icon} ${esc(EQUIPMENT[ex.equip].label)}</span></div>` : ""}
+    <h2 class="center">${esc(ex.name)}</h2><div class="center small muted" style="margin:4px 0 12px">${CATEGORIES[ex.cat].label} · ${esc(zoneList(ex.zones))} · ${ex.side ? `${ex.sec} s par côté` : fmtMin(ex.sec)}</div>
+    <div class="chips" style="justify-content:center;margin-bottom:10px">${ex.tools.map((k) => `<span class="chip">${TOOLS[k].icon} ${esc(TOOLS[k].label)}</span>`).join("")}${ex.pre ? '<span class="chip">Avant séance</span>' : ""}${ex.post ? '<span class="chip">Après séance</span>' : ""}</div>
     <div class="card"><div class="xs muted" style="margin-bottom:6px">Consignes</div><ol style="padding-left:18px;margin:0;line-height:1.7">${ex.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol></div>
     <div class="col" style="margin-top:14px"><button class="btn sec" data-s="fav">${fav() ? "Retirer des favoris" : "Ajouter aux favoris"}</button><button class="btn sec" data-s="add">Ajouter à un protocole</button><button class="btn" data-s="play">▶ Faire cet exercice</button></div>`, {
     onMount: (s, close) => s.addEventListener("click", (e) => {
@@ -499,18 +505,18 @@ function importScreen(parts, params) {
 }
 
 // ---------- Library ----------
-const lib = { q: "", kind: null, zone: null, noEquip: false };
+const lib = { q: "", cat: null, zone: null, noEquip: false };
 function library(parts, params) {
   const st = E.S();
   const tab = params.tab ?? "ex";
   let body = "";
   if (tab === "ex") {
     const q = lib.q.toLowerCase();
-    const list = EXERCISES.filter((e) => (!q || e.name.toLowerCase().includes(q)) && (!lib.kind || e.kind === lib.kind) && (!lib.zone || e.zones.includes(lib.zone)) && (!lib.noEquip || !e.equip || e.equip === "wall"));
+    const list = EXERCISES.filter((e) => (!q || e.name.toLowerCase().includes(q)) && (!lib.cat || e.cat === lib.cat) && (!lib.zone || e.zones.includes(lib.zone)) && (!lib.noEquip || !e.tools.length));
     body = `<input class="field" data-q placeholder="Rechercher un exercice" value="${esc(lib.q)}" style="margin-top:12px">
       <div class="hscroll" style="margin-top:10px">
-        <button class="chip ${!lib.kind ? "on" : ""}" data-a="kind" data-v="">Tous</button>
-        ${Object.entries(KIND_LABEL).map(([k, l]) => `<button class="chip ${lib.kind === k ? "on" : ""}" data-a="kind" data-v="${k}">${l}</button>`).join("")}
+        <button class="chip ${!lib.cat ? "on" : ""}" data-a="cat" data-v="">Tous</button>
+        ${Object.entries(CATEGORIES).map(([k, c]) => `<button class="chip ${lib.cat === k ? "on" : ""}" data-a="cat" data-v="${k}">${c.label}</button>`).join("")}
         <button class="chip ${lib.zone ? "on" : ""}" data-a="zone">${lib.zone ? ZONES[lib.zone].label : "Zone"} ▾</button>
         <button class="chip ${lib.noEquip ? "on" : ""}" data-a="noequip">Sans matériel</button>
       </div>
@@ -528,7 +534,7 @@ function library(parts, params) {
     ${body}</div>`;
   on({
     tab: (el) => go(`/library?tab=${el.dataset.v}`, { replace: true }),
-    kind: (el) => { lib.kind = el.dataset.v || null; render(); },
+    cat: (el) => { lib.cat = el.dataset.v || null; render(); },
     noequip: () => { lib.noEquip = !lib.noEquip; render(); },
     zone: () => sheet(`<h2 style="margin-bottom:12px">Filtrer par zone</h2><div class="chips"><button class="chip ${!lib.zone ? "on" : ""}" data-z="">Toutes</button>${Object.entries(ZONES).map(([k, z]) => `<button class="chip ${lib.zone === k ? "on" : ""}" data-z="${k}">${z.label}</button>`).join("")}</div>`, {
       onMount: (s, close) => s.addEventListener("click", (e) => { const b = e.target.closest("[data-z]"); if (b) { lib.zone = b.dataset.z || null; close(); render(); } }),
@@ -558,7 +564,7 @@ function picker(parts) {
   const sel = memory.pick.sel;
   const groups = Object.entries(ZONES).map(([k, z]) => [k, z.label, EXERCISES.filter((e) => e.zones[0] === k)]).filter(([, , l]) => l.length);
   root.innerHTML = `<div class="screen full">${topbar(`Ajouter à « ${p.name} »`)}
-    ${groups.map(([, label, list]) => `<h3 style="margin:18px 0 8px">${label}</h3><div class="list">${list.map((e) => `<div class="item" data-a="t" data-id="${e.id}" style="${sel.includes(e.id) ? "outline:2px solid var(--accent)" : ""}">${thumb(e)}<div class="grow"><b>${esc(e.name)}</b><div class="small muted">${KIND_LABEL[e.kind]} · ${e.side ? `${e.sec} s / côté` : fmtMin(e.sec)}</div></div><span class="check" style="width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:${sel.includes(e.id) ? "var(--accent)" : "var(--card2)"}">${sel.includes(e.id) ? "✓" : ""}</span></div>`).join("")}</div>`).join("")}
+    ${groups.map(([, label, list]) => `<h3 style="margin:18px 0 8px">${label}</h3><div class="list">${list.map((e) => `<div class="item" data-a="t" data-id="${e.id}" style="${sel.includes(e.id) ? "outline:2px solid var(--accent)" : ""}">${thumb(e)}<div class="grow"><b>${esc(e.name)}</b><div class="small muted">${CATEGORIES[e.cat].label} · ${e.side ? `${e.sec} s / côté` : fmtMin(e.sec)}</div></div><span class="check" style="width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:${sel.includes(e.id) ? "var(--accent)" : "var(--card2)"}">${sel.includes(e.id) ? "✓" : ""}</span></div>`).join("")}</div>`).join("")}
     <div style="height:90px"></div><div class="sticky-cta"><button class="btn" data-a="save" ${sel.length ? "" : "disabled"}>Ajouter ${sel.length || ""} exercice${sel.length > 1 ? "s" : ""}</button></div></div>`;
   const y = memory.pickScroll ?? 0;
   on({
@@ -673,7 +679,7 @@ function profile() {
     <div class="section"><div class="row between"><h2>Mes sports</h2><button class="small accent" data-a="editsports">Modifier</button></div>
       <div class="chips">${st.profile.sports.map((id) => `<span class="chip ${st.profile.mainSports.includes(id) ? "on" : ""}">${esc(sportById(id)?.label ?? id)}</span>`).join("") || '<span class="muted small">Aucun sport sélectionné</span>'}</div></div>
     <div class="section"><div class="row between"><h2>Mon équipement</h2><button class="small accent" data-a="editequip">Modifier</button></div>
-      <div class="chips">${st.profile.equipment.map((k) => `<span class="chip">${EQUIPMENT[k].icon} ${esc(EQUIPMENT[k].label)}</span>`).join("") || '<span class="muted small">Aucun équipement</span>'}</div></div>
+      <div class="chips">${st.profile.equipment.map((k) => `<span class="chip">${TOOLS[k].icon} ${esc(TOOLS[k].label)}</span>`).join("") || '<span class="muted small">Aucun équipement</span>'}</div></div>
     <div class="section"><div class="row between"><h2>Mes objectifs</h2><button class="small accent" data-a="editgoals">Modifier</button></div>
       <div class="small muted">${st.profile.goals.map((g) => GOALS.find((x) => x.id === g)?.label).filter(Boolean).join(" · ") || "—"}</div></div>
     <div class="section list">

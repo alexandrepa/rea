@@ -311,6 +311,48 @@ l'export lui-même n'est pas dans le dépôt.
   que l'utilisateur a passés en version facile (`scaledExercises`).
 - Équipement exclu dans `excludedGears` : sans matériel, aucun auto-massage.
 
+## 7. Modèle du catalogue (APK 2.0.5)
+
+Le bundle 2.0.5 embarque le catalogue complet (module 1071). `js/data.js` le reprend
+champ pour champ, avec des noms et des consignes **réécrits** en français.
+
+| 2.0.5 | Flowmo | Contenu |
+|---|---|---|
+| `id` | `ref` | identifiant d'origine, gardé pour la traçabilité (`id` Flowmo = slug) |
+| `name` | `name`, `steps` | réécrits ; la 2.0.5 n'a pas de consignes (vidéos) |
+| `category` | `cat` | `selfmassage` 38 → `massage`, `stretch` 61 → `etirement`, `bandstretch` 16 → `elastique` |
+| `tool[]` | `tools[]` | `ball` 25 → `balle`, `foam` 14 → `rouleau`, `band` 16 → `elastique`, `barbell` 1 → `barre` (un exercice demande balle + rouleau) |
+| `unilateral` | `side` | 83 sur 115 |
+| `preWOD` / `postWOD` | `pre` / `post` | tous `pre` ; 49 aussi `post` (surtout massages) |
+| `zone[]` | `groups[]` + `zones[]` | 26 zones : 4 groupes (`upperlimb`, `lowerlimb`, `chest`, `back`) et 22 zones précises |
+| `impact` | — | vaut 2 partout : sans information, pas repris (`lvl` reste 2 pour le moteur) |
+
+Chaque zone précise est reliée à un des six axes du moteur (choix Flowmo) : haut et
+milieu du dos, cou → thorax ; flancs (grand dorsal), coudes, avant-bras, poignets →
+overhead ; pectoraux, épaules, bras → épaules ; bas du dos, ischios → chaîne
+postérieure ; hanches, fessiers, cuisses, quadriceps → hanches ; genoux, jambes,
+tibias, mollets, chevilles, pieds → chevilles. Avec ce lien, l'entretien retrouve la
+répartition calibrée de la section 6 à moins de 5 points près.
+
+Le moteur lit aussi `kind` (dérivé de la catégorie : `mas`, `mob`, `act`) : le
+pré-WOD ne garde que les exercices `pre`, le post-WOD que les `post`, et un exercice
+n'est proposé que si **tous** ses outils sont cochés.
+
+La carte du corps de la 2.0.5 (filtre de la bibliothèque) propose 15 points : pectoraux,
+bras, avant-bras, hanche, poignet, quadriceps, tibia, cheville (face) ; épaule, haut,
+milieu et bas du dos, fessiers, ischios, mollet (dos). Flowmo reprend ces zones et
+ajoute cou, flancs, coudes, genoux, pieds et cuisses.
+
+**Mouvements** (module 762) : 141 entrées, 134 identifiants (les doublons sont des
+alias, par exemple HSPU / Handstand pushup). La 2.0.5 n'y associe **aucune zone** :
+le lien mouvement → exercices était fait par le serveur. Les zones sollicitées de
+chaque mouvement dans `MOVEMENTS` sont donc **notre estimation**. Les mouvements sont
+classés en familles (gymnastique, haltérophilie, force, kettlebell, haltères, cardio,
+course) pour l'écran de choix, avec une recherche.
+
+Non repris : les listes de WOD de référence (modules 1648 à 1650), qui associent un
+nom de WOD à ses mouvements.
+
 ## Conséquence pour Flowmo
 
 Le moteur de `js/engine.js` (`generateProtocolNew`) est une **reconstruction

@@ -1,4 +1,4 @@
-import { ZONES, exById, EQUIPMENT } from "./data.js";
+import { ZONES, exById, TOOLS, zoneLabel } from "./data.js";
 
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 export const $ = (sel, root = document) => root.querySelector(sel);
@@ -23,16 +23,18 @@ const ICONS = {
 };
 export const icon = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
 
-// Simple stick figure whose highlighted limb depends on the main zone.
-const ZONE_HUE = { cou: 200, epaules: 220, poignets: 190, thorax: 250, basdos: 160, hanches: 30, fessiers: 15, adducteurs: 330, ischios: 280, quadris: 45, genoux: 60, mollets: 140, chevilles: 120 };
-export const hueFor = (zone) => ZONE_HUE[zone] ?? 220;
+// Simple stick figure whose highlighted limb depends on the main zone's group.
+const GROUP_HUE = { dos: 160, tronc: 250, membres_sup: 210, membres_inf: 30 };
+const ZONE_HUE = { cou: 190, hautdos: 170, milieudos: 155, basdos: 140, flanc: 265, pectoraux: 240, epaule: 220, bras: 205, coude: 200, avantbras: 195, poignet: 185, hanche: 30, fessiers: 15, cuisse: 330, quadriceps: 45, ischios: 285, genou: 60, jambe: 90, tibia: 100, mollet: 120, cheville: 135, pied: 150 };
+export const hueFor = (zone) => ZONE_HUE[zone] ?? GROUP_HUE[zone] ?? 220;
 export function figure(zone, cls = "") {
-  const hl = (z) => (z === zone ? "#fff" : "rgba(255,255,255,.45)");
+  const g = ZONES[zone]?.group;
+  const on = (hit) => (hit ? "#fff" : "rgba(255,255,255,.45)");
   return `<svg class="${cls}" viewBox="0 0 60 80" fill="none" stroke-linecap="round" stroke-width="4">
-    <circle cx="30" cy="10" r="6" stroke="${hl("cou")}"/>
-    <path d="M30 18v24" stroke="${zone === "thorax" || zone === "basdos" ? "#fff" : "rgba(255,255,255,.45)"}"/>
-    <path d="M30 22 18 34 12 44M30 22l12 12 6 10" stroke="${zone === "epaules" || zone === "poignets" ? "#fff" : "rgba(255,255,255,.45)"}"/>
-    <path d="M30 42 20 58 18 74M30 42l10 16 2 16" stroke="${["hanches", "fessiers", "adducteurs", "ischios", "quadris", "genoux", "mollets", "chevilles"].includes(zone) ? "#fff" : "rgba(255,255,255,.45)"}"/>
+    <circle cx="30" cy="10" r="6" stroke="${on(zone === "cou")}"/>
+    <path d="M30 18v24" stroke="${on(g === "dos" || g === "tronc")}"/>
+    <path d="M30 22 18 34 12 44M30 22l12 12 6 10" stroke="${on(g === "membres_sup")}"/>
+    <path d="M30 42 20 58 18 74M30 42l10 16 2 16" stroke="${on(g === "membres_inf")}"/>
   </svg>`;
 }
 
@@ -46,8 +48,8 @@ export function gradient(h) {
   return `background:radial-gradient(120% 90% at 80% 10%,hsl(${h} 60% 45%) 0%,hsl(${h + 25} 45% 22%) 45%,#0e1016 100%)`;
 }
 
-export const zoneList = (zones) => zones.map((z) => ZONES[z]?.label ?? z).join(", ");
-export const equipLabel = (k) => EQUIPMENT[k]?.label ?? k;
+export const zoneList = (zones) => zones.map(zoneLabel).join(", ");
+export const equipLabel = (k) => TOOLS[k]?.label ?? k;
 
 export function exerciseRow(item, { fav = false, action = "", extra = "" } = {}) {
   const ex = exById(item.exId ?? item.id);
@@ -73,26 +75,36 @@ export function ring(pct, { size = 120, stroke = 10, color = "var(--accent)", la
 export const scoreColor = (s) => (s >= 70 ? "var(--ok)" : s >= 45 ? "var(--warn)" : "var(--bad)");
 
 // ---------- Body map (front/back) ----------
+// Tappable areas, close to the markers of the 2.0.5 body map (front: pectoraux,
+// bras, avant-bras, hanche, poignet, quadriceps, tibia, cheville; back: épaule,
+// haut/milieu/bas du dos, fessiers, ischios, mollet), plus a few extra zones.
 const FRONT = [
   ["cou", '<rect x="44" y="26" width="12" height="8" rx="3"/>'],
-  ["epaules", '<ellipse cx="27" cy="42" rx="8" ry="7"/><ellipse cx="73" cy="42" rx="8" ry="7"/>'],
-  ["thorax", '<rect x="38" y="38" width="24" height="28" rx="8"/>'],
-  ["poignets", '<rect x="12" y="82" width="9" height="14" rx="4"/><rect x="79" y="82" width="9" height="14" rx="4"/>'],
-  ["hanches", '<rect x="35" y="86" width="30" height="16" rx="7"/>'],
-  ["adducteurs", '<path d="M45 104h10l-2 28h-6z"/>'],
-  ["quadris", '<rect x="33" y="104" width="12" height="36" rx="6"/><rect x="55" y="104" width="12" height="36" rx="6"/>'],
-  ["genoux", '<circle cx="39" cy="146" r="6"/><circle cx="61" cy="146" r="6"/>'],
-  ["chevilles", '<rect x="34" y="186" width="10" height="10" rx="4"/><rect x="56" y="186" width="10" height="10" rx="4"/>'],
+  ["epaule", '<ellipse cx="27" cy="42" rx="8" ry="7"/><ellipse cx="73" cy="42" rx="8" ry="7"/>'],
+  ["pectoraux", '<rect x="36" y="38" width="28" height="16" rx="7"/>'],
+  ["flanc", '<rect x="30" y="58" width="8" height="22" rx="4"/><rect x="62" y="58" width="8" height="22" rx="4"/>'],
+  ["bras", '<rect x="15" y="50" width="10" height="16" rx="5"/><rect x="75" y="50" width="10" height="16" rx="5"/>'],
+  ["avantbras", '<rect x="15" y="68" width="10" height="14" rx="5"/><rect x="75" y="68" width="10" height="14" rx="5"/>'],
+  ["poignet", '<rect x="15" y="84" width="10" height="10" rx="4"/><rect x="75" y="84" width="10" height="10" rx="4"/>'],
+  ["hanche", '<rect x="35" y="86" width="30" height="14" rx="7"/>'],
+  ["quadriceps", '<rect x="33" y="104" width="11" height="36" rx="5"/><rect x="56" y="104" width="11" height="36" rx="5"/>'],
+  ["cuisse", '<path d="M45 104h10l-2 30h-6z"/>'],
+  ["genou", '<circle cx="39" cy="146" r="6"/><circle cx="61" cy="146" r="6"/>'],
+  ["tibia", '<rect x="34" y="156" width="10" height="26" rx="5"/><rect x="56" y="156" width="10" height="26" rx="5"/>'],
+  ["cheville", '<rect x="34" y="185" width="10" height="7" rx="3"/><rect x="56" y="185" width="10" height="7" rx="3"/>'],
+  ["pied", '<rect x="31" y="193" width="15" height="6" rx="3"/><rect x="54" y="193" width="15" height="6" rx="3"/>'],
 ];
 const BACK = [
   ["cou", '<rect x="44" y="26" width="12" height="8" rx="3"/>'],
-  ["epaules", '<ellipse cx="27" cy="42" rx="8" ry="7"/><ellipse cx="73" cy="42" rx="8" ry="7"/>'],
-  ["thorax", '<rect x="38" y="38" width="24" height="22" rx="8"/>'],
-  ["basdos", '<rect x="38" y="62" width="24" height="20" rx="6"/>'],
+  ["epaule", '<ellipse cx="27" cy="42" rx="8" ry="7"/><ellipse cx="73" cy="42" rx="8" ry="7"/>'],
+  ["hautdos", '<rect x="38" y="37" width="24" height="12" rx="5"/>'],
+  ["milieudos", '<rect x="38" y="51" width="24" height="12" rx="5"/>'],
+  ["basdos", '<rect x="38" y="65" width="24" height="16" rx="6"/>'],
+  ["coude", '<circle cx="20" cy="67" r="5"/><circle cx="80" cy="67" r="5"/>'],
   ["fessiers", '<rect x="35" y="86" width="30" height="18" rx="8"/>'],
   ["ischios", '<rect x="33" y="106" width="12" height="34" rx="6"/><rect x="55" y="106" width="12" height="34" rx="6"/>'],
-  ["mollets", '<rect x="34" y="154" width="10" height="28" rx="5"/><rect x="56" y="154" width="10" height="28" rx="5"/>'],
-  ["chevilles", '<rect x="34" y="186" width="10" height="10" rx="4"/><rect x="56" y="186" width="10" height="10" rx="4"/>'],
+  ["mollet", '<rect x="34" y="154" width="10" height="28" rx="5"/><rect x="56" y="154" width="10" height="28" rx="5"/>'],
+  ["cheville", '<rect x="34" y="185" width="10" height="8" rx="3"/><rect x="56" y="185" width="10" height="8" rx="3"/>'],
 ];
 const SILHOUETTE = '<circle class="base" cx="50" cy="14" r="11"/><rect class="base" x="28" y="34" width="44" height="72" rx="14"/><rect class="base" x="14" y="38" width="12" height="58" rx="6"/><rect class="base" x="74" y="38" width="12" height="58" rx="6"/><rect class="base" x="32" y="100" width="15" height="98" rx="7"/><rect class="base" x="53" y="100" width="15" height="98" rx="7"/>';
 export function bodyMap(selected) {

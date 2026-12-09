@@ -1,5 +1,5 @@
 // App-shell cache: the whole app works offline after the first visit.
-const CACHE = "flowmo-v2";
+const CACHE = "flowmo-v3";
 const SHELL = ["./", "index.html", "styles.css", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png",
   "js/app.js", "js/data.js", "js/engine.js", "js/ui.js", "js/player.js", "js/test.js", "js/score.js", "js/reminders.js", "js/pwa.js"];
 
