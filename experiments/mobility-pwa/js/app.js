@@ -287,8 +287,10 @@ function builder(parts) {
         if (!goOn) return;
       }
       if (s !== "resume") { bd.step++; return rerender(); }
-      const zones = d.sport === "_zones" || kind === "zones" ? d.zones : [...new Set([...d.movements.flatMap((id) => MOVEMENTS.find((m) => m.id === id).zones), ...sportZones(d.sport)])];
-      const p = E.generateProtocol({ kind: kind === "zones" ? "zones" : kind, minutes: d.minutes, intensity: d.intensity, zones, equipment: d.equipment, title: `${title}${d.sport && d.sport !== "_zones" ? ` · ${sportById(d.sport).label}` : ""}` });
+      // Movements drive the engine; without any, fall back to the zones of the sport.
+      const byZones = d.sport === "_zones" || kind === "zones";
+      const zones = byZones ? d.zones : d.movements.length ? [] : sportZones(d.sport);
+      const p = E.generateProtocol({ kind: kind === "zones" ? "zones" : kind, minutes: d.minutes, intensity: d.intensity, movements: byZones ? [] : d.movements, zones, equipment: d.equipment, title: `${title}${d.sport && d.sport !== "_zones" ? ` · ${sportById(d.sport).label}` : ""}` });
       memory.protocols.tmp = p;
       bd.kind = null;
       go("/protocol/tmp", { replace: true });

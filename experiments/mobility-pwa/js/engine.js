@@ -69,71 +69,261 @@ export function mobilityFocus() {
 }
 
 // ---------- Protocol generation ----------
-const hasEquip = (ex, equip) => !ex.equip || ex.equip === "wall" || equip.includes(ex.equip);
+//
+// Rebuilt from the flow observed in the old Android packages (2.0.5 to 4.18.1):
+// the app chose a category and a duration, picked the workout movements (not for
+// maintenance), and sent them with the mobility test result and the equipment.
+// The answer was an ordered list of { exercise, time }. The original selection
+// ran on a server and is not in the packages: the scoring below is our own.
+//
+// Observed rules this engine keeps:
+// - Pre-WOD is offered as 10 / 15 min but holds 8 / 12 one-minute slots; the
+//   rest of the time is transitions. Post-WOD is 8 / 12 min, Maintenance 8 / 15 / 22.
+// - Outside maintenance every exercise lasts 1 min, on each side if unilateral.
+// - Post-WOD uses only exercises flagged post-WOD: self-massage and passive
+//   stretches, never activation. Pre-WOD may use everything.
+// - Pre-WOD and maintenance take the test priorities into account; post-WOD
+//   follows the workout movements only.
+// - Maintenance rotates through a counter (1..66) so that consecutive sessions differ.
+// - A missing piece of equipment is handled with a backup exercise.
 
-function zoneWeights(zones) {
-  const w = {};
-  for (const z of Object.keys(ZONES)) w[z] = zones?.length ? (zones.includes(z) ? 1 : 0) : 0.2;
-  return w;
+export const CATEGORIES = {
+  prewod: {
+    label: "Pré-WOD",
+    durations: [10, 15],
+    work: { 10: 8, 15: 12 },
+    kinds: ["mas", "mob", "act"],
+    order: ["mas", "mob", "act"],
+    massageShare: 0.25,
+    movements: 1,
+    priorities: 0.5,
+  },
+  postwod: {
+    label: "Post-WOD",
+    durations: [8, 12],
+    work: { 8: 8, 12: 12 },
+    kinds: ["mas", "mob"],
+    order: ["mas", "mob"],
+    massageShare: 0.5,
+    movements: 1,
+    priorities: 0,
+  },
+  entretien: {
+    label: "Entretien",
+    durations: [8, 15, 22],
+    hold: { 8: 60, 15: 75, 22: 90 },
+    kinds: ["mas", "mob", "act"],
+    order: ["mas", "mob", "act"],
+    massageShare: 0.3,
+    movements: 0,
+    priorities: 1,
+  },
+};
+
+export const MAINTENANCE_ROTATION = 66;
+const SLOT = 60;
+const COVERED_DECAY = 0.45;
+const ZONE_ORDER = Object.keys(ZONES);
+
+// Work time in seconds for a category and a displayed duration.
+export function workSeconds(category, minutes) {
+  const c = CATEGORIES[category];
+  if (c.work) return (c.work[minutes] ?? Math.round(minutes * 0.8)) * 60;
+  return minutes * 60;
+}
+
+// Seconds per side for one exercise.
+function holdFor(category, minutes, ex) {
+  const c = CATEGORIES[category];
+  if (!c.hold) return SLOT;
+  if (ex.kind === "mas") return SLOT;
+  return c.hold[minutes] ?? Math.min(90, Math.max(45, Math.round(minutes * 4)));
+}
+
+// Post-WOD only keeps calm work: massage and level 1-2 static stretches.
+export function allowedIn(category, ex) {
+  if (!CATEGORIES[category].kinds.includes(ex.kind)) return false;
+  if (category === "postwod" && ex.kind === "mob" && ex.lvl > 2) return false;
+  return true;
+}
+
+export function hasGear(ex, equipment = [], { noWall = false } = {}) {
+  if (!ex.equip) return true;
+  if (ex.equip === "wall") return !noWall;
+  return equipment.includes(ex.equip);
 }
 
 /**
- * Build a protocol.
- * opts: { kind: "daily"|"activate"|"recover"|"zones", minutes, intensity, zones?, equipment?, seed? }
+ * Zone weights (0..1) for the exercises to pick.
+ * movements: workout movement ids; priorities: { focus: percentage };
+ * zones: body zones picked by hand (the "par zones" mode of 4.x).
+ */
+export function targetWeights({ category, movements = [], priorities = null, zones = [] }) {
+  const c = CATEGORIES[category];
+  const w = Object.fromEntries(ZONE_ORDER.map((z) => [z, 0]));
+
+  if (zones.length) {
+    for (const z of zones) if (z in w) w[z] = 1;
+  } else if (c.movements && movements.length) {
+    for (const id of movements) for (const z of MOVEMENTS.find((m) => m.id === id)?.zones ?? []) w[z] += 1;
+    const max = Math.max(...Object.values(w));
+    for (const z of ZONE_ORDER) w[z] /= max || 1;
+  }
+
+  const usePrio = c.priorities > 0 || !Object.values(w).some((v) => v > 0);
+  if (usePrio) {
+    const share = c.priorities > 0 ? c.priorities : 1;
+    const p = priorities && Object.keys(priorities).length ? priorities : null;
+    const top = p ? Math.max(...Object.values(p)) || 1 : 1;
+    for (const z of ZONE_ORDER) {
+      const focus = ZONES[z].focus;
+      const v = p ? (p[focus] ?? 0) / top : 0.5;
+      w[z] += share * v;
+    }
+  }
+  return w;
+}
+
+// The backup of an exercise: same kind, no missing gear, most shared zones.
+export function backupFor(ex, { category = "entretien", equipment = [], noWall = false, exclude = [] } = {}) {
+  let best = null;
+  let bestScore = 0;
+  for (const e of EXERCISES) {
+    if (e.id === ex.id || exclude.includes(e.id)) continue;
+    if (!allowedIn(category, e) || !hasGear(e, equipment, { noWall })) continue;
+    const shared = e.zones.filter((z) => ex.zones.includes(z)).length;
+    if (!shared) continue;
+    const s = shared / Math.sqrt(e.zones.length) + (e.kind === ex.kind ? 1 : 0) - Math.abs(e.lvl - ex.lvl) * 0.1 + (!!e.side === !!ex.side ? 0.05 : 0);
+    if (s > bestScore) [best, bestScore] = [e, s];
+  }
+  return best;
+}
+
+/**
+ * Generate a protocol, like generateProtocolNew in the 4.x app.
+ *
+ * input: {
+ *   category: "prewod" | "postwod" | "entretien",
+ *   minutes: displayed duration (10/15, 8/12, 8/15/22),
+ *   movements?: workout movement ids (pre/post-WOD),
+ *   zones?: body zones chosen by hand, instead of movements,
+ *   priorities?: { focus: percentage } from the mobility test,
+ *   equipment?: gear the user has; noWall?: avoid wall exercises,
+ *   intensity?: 1 calm, 2 standard, 3 dynamic,
+ *   counter?: maintenance rotation (1..66), seed?: any number,
+ * }
+ * returns [{ exercise, time }] in playing order, time in seconds per side.
+ */
+export function generateProtocolNew(input) {
+  const { category, minutes, movements = [], zones = [], priorities = null, equipment = [], noWall = false, intensity = 2 } = input;
+  const c = CATEGORIES[category];
+  if (!c) throw new Error(`Unknown category: ${category}`);
+  const seed = input.seed ?? (category === "entretien" && input.counter != null ? input.counter * 7919 : Date.now());
+  const rnd = mulberry(seed);
+
+  const weights = targetWeights({ category, movements, priorities, zones });
+  const budget = workSeconds(category, minutes);
+
+  // Pool: allowed in the category, with the gear at hand. An exercise whose gear
+  // is missing is left out: its backup is already in the pool.
+  const pool = EXERCISES.filter((e) => allowedIn(category, e) && hasGear(e, equipment, { noWall }));
+  const jitter = new Map(pool.map((e) => [e.id, 0.85 + rnd() * 0.3]));
+
+  const fit = (e) => {
+    let f = 1;
+    if (category === "prewod" && e.kind === "act") f *= 1.3;
+    if (category === "postwod" && e.kind === "mas") f *= 1.2;
+    if (e.kind !== "mas") f *= 1 - Math.abs(e.lvl - intensity) * (category === "entretien" ? 0.3 : 0.15);
+    return f;
+  };
+
+  const avgSlot = (category === "entretien" ? holdFor(category, minutes, { kind: "mob" }) : SLOT) * 1.5;
+  const maxMassages = Math.max(1, Math.round((budget / avgSlot) * c.massageShare));
+
+  const w = { ...weights };
+  const picked = [];
+  let used = 0;
+  let massages = 0;
+  for (;;) {
+    let best = null;
+    let bestScore = 0;
+    for (const e of pool) {
+      if (picked.some((p) => p.exercise.id === e.id)) continue;
+      if (e.kind === "mas" && massages >= maxMassages) continue;
+      const cost = holdFor(category, minutes, e) * (e.side ? 2 : 1);
+      if (used + cost > budget) continue;
+      // A unilateral exercise costs twice the time: it must be worth it.
+      const s = (e.zones.reduce((a, z) => a + (w[z] ?? 0), 0) / Math.sqrt(e.zones.length)) * fit(e) * jitter.get(e.id) / (e.side ? Math.SQRT2 : 1);
+      if (s > bestScore) [best, bestScore] = [e, s];
+    }
+    if (!best) break;
+    const time = holdFor(category, minutes, best);
+    picked.push({ exercise: best, time });
+    used += time * (best.side ? 2 : 1);
+    if (best.kind === "mas") massages++;
+    for (const z of best.zones) w[z] *= COVERED_DECAY;
+  }
+
+  // Order: kind order of the category, then top of the body to the bottom.
+  const firstZone = (e) => Math.min(...e.zones.map((z) => ZONE_ORDER.indexOf(z)));
+  picked.sort((a, b) => c.order.indexOf(a.exercise.kind) - c.order.indexOf(b.exercise.kind) || firstZone(a.exercise) - firstZone(b.exercise));
+  return picked;
+}
+
+// Seconds of a generated list, both sides counted.
+export const listSeconds = (list) => list.reduce((a, { exercise, time }) => a + time * (exercise.side ? 2 : 1), 0);
+
+// Replace the exercises whose gear is missing (excludeGearsFromProtocol in 4.x).
+export function excludeGears(list, { category = "entretien", equipment = [], noWall = false } = {}) {
+  const ids = list.map((x) => x.exercise.id);
+  return list.map((x) => {
+    if (hasGear(x.exercise, equipment, { noWall })) return x;
+    const b = backupFor(x.exercise, { category, equipment, noWall, exclude: ids });
+    if (b) ids.push(b.id);
+    return b ? { exercise: b, time: x.time } : null;
+  }).filter(Boolean);
+}
+
+// ---------- Bridge with the app's current screens ----------
+
+const KIND_TO_CATEGORY = { activate: "prewod", recover: "postwod", daily: "entretien", zones: "entretien" };
+
+/**
+ * Build a protocol for the app.
+ * opts: { kind: "daily"|"activate"|"recover"|"zones" or category, minutes, intensity, movements?, zones?, equipment?, seed? }
  */
 export function generateProtocol(opts) {
-  const equip = opts.equipment ?? state.profile.equipment;
-  const prio = focusPriorities();
-  const zw = zoneWeights(opts.zones);
-  // Without explicit zones, use mobility priorities.
-  if (!opts.zones?.length) for (const [z, def] of Object.entries(ZONES)) zw[z] = (prio[def.focus] ?? 10) / 100;
-
-  const allowedKinds = { daily: ["mob", "act"], activate: ["act", "mob"], recover: ["mas", "mob"], zones: ["mob", "act", "mas"] }[opts.kind] ?? ["mob", "act"];
-  const lvl = opts.intensity ?? 2;
-  let rnd = mulberry(opts.seed ?? Date.now());
-
-  const candidates = EXERCISES.filter((e) => allowedKinds.includes(e.kind) && hasEquip(e, equip)).map((e) => {
-    // Normalize so multi-zone exercises do not always win over targeted ones.
-    let s = e.zones.reduce((acc, z) => acc + (zw[z] ?? 0), 0) / Math.sqrt(e.zones.length);
-    if (opts.kind === "activate" && e.kind === "act") s *= 1.6;
-    if (opts.kind === "recover" && e.kind === "mas") s *= 3;
-    // Massages have no intensity level of their own.
-    if (e.kind !== "mas") s *= 1 - Math.abs(e.lvl - lvl) * 0.3;
-    return { e, s: s * (0.7 + rnd() * 0.6) };
+  const category = CATEGORIES[opts.kind] ? opts.kind : KIND_TO_CATEGORY[opts.kind] ?? "entretien";
+  const equipment = opts.equipment ?? state.profile.equipment;
+  const list = generateProtocolNew({
+    category,
+    minutes: opts.minutes,
+    movements: opts.movements ?? [],
+    zones: opts.zones ?? [],
+    priorities: focusPriorities(),
+    equipment,
+    intensity: opts.intensity ?? 2,
+    seed: opts.seed,
+    counter: opts.counter,
   });
-  candidates.sort((a, b) => b.s - a.s);
-
-  const budget = opts.minutes * 60;
-  const items = [];
-  let total = 0;
-  const covered = new Set();
-  for (const { e, s } of candidates) {
-    if (s <= 0) continue;
-    const sec = e.side ? e.sec * 2 : e.sec;
-    if (total + sec > budget + 20) continue;
-    // Prefer diversity of zones.
-    if (items.length > 2 && e.zones.every((z) => covered.has(z)) && rnd() < 0.5) continue;
-    items.push({ exId: e.id, sec: e.sec });
-    e.zones.forEach((z) => covered.add(z));
-    total += sec;
-    if (total >= budget - 15) break;
-  }
-  // Order: recover = massages first, activate = calm -> dynamic.
-  items.sort((a, b) => {
-    const ea = exById(a.exId), eb = exById(b.exId);
-    if (opts.kind === "recover") return (ea.kind === "mas" ? 0 : 1) - (eb.kind === "mas" ? 0 : 1);
-    return ea.lvl - eb.lvl;
-  });
-  return { id: uid(), kind: opts.kind, title: opts.title ?? defaultTitle(opts), items, intensity: lvl, minutes: opts.minutes, zones: opts.zones ?? [] };
+  return {
+    id: uid(),
+    kind: opts.kind,
+    category,
+    title: opts.title ?? defaultTitle(opts),
+    items: list.map(({ exercise, time }) => ({ exId: exercise.id, sec: time })),
+    intensity: opts.intensity ?? 2,
+    minutes: opts.minutes,
+    zones: opts.zones ?? [],
+  };
 }
 
 function defaultTitle(o) {
-  return { daily: "Votre flow du jour", activate: "Activation", recover: "Récupération", zones: "Par zones du corps" }[o.kind] ?? "Protocole";
+  return { daily: "Votre flow du jour", activate: "Activation", recover: "Récupération", zones: "Par zones du corps", prewod: "Pré-WOD", postwod: "Post-WOD", entretien: "Entretien" }[o.kind] ?? "Protocole";
 }
 
 export function protocolFromMovements(movementIds, minutes, kind) {
-  const zones = [...new Set(movementIds.flatMap((id) => MOVEMENTS.find((m) => m.id === id)?.zones ?? []))];
-  return generateProtocol({ kind, minutes, zones });
+  return generateProtocol({ kind, minutes, movements: movementIds });
 }
 
 export function classicProtocol(id) {
