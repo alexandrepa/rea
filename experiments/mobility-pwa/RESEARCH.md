@@ -263,13 +263,35 @@ Pour chaque version, la vérification portera sur trois points :
 2. un calcul du score du test fait sur l'appareil ;
 3. le format du code : bundle JS lisible, Hermes ou Java/Kotlin.
 
+## 5. Anciennes versions 1.7.0 à 4.18.1 (fichiers du projet)
+
+- **Observé (2.0.5, JS lisible)** : `POST /proto` avec `{ moves, timeAllowed, postwod,
+  userArchetype, maintenance, userId, counter }`. La réponse est une liste d'ids
+  (pré/post-WOD) ou un objet id → durée (entretien). La sélection est donc déjà
+  sur le serveur.
+- `userArchetype` vaut la faiblesse prioritaire du dernier test, `normal` sans test.
+  Le texte de résultat dit que les protocoles **PRÉ-WOD et ENTRETIEN** en tiennent
+  compte : le post-WOD suit seulement les mouvements.
+- `counter` est le `maintenanceCounter` de l'utilisateur, incrémenté à chaque entretien
+  validé et remis à 1 après 66 : une rotation de 66 séances.
+- Catalogue embarqué (114 exercices) : tous sont `preWOD`, seuls 49 sont `postWOD`
+  (37 auto-massages sur 38, 11 étirements sur 60, 1 élastique sur 16).
+- Durées : pré-WOD affiché 10 / 15 min pour 8 / 12 min de travail, post-WOD 8 / 12,
+  entretien 8 / 15 / 22. Hors entretien, 1 min par exercice et par côté.
+- **Observé (4.18.1, Hermes)** : `generateProtocolNew(protoData: ProtoInput!)` renvoie
+  `{ exercise, time }`, l'exercice portant `targetarea` (17 muscles). Le pré-WOD a deux
+  modes, par mouvements et par zones (`prewodPerMovements`, `prewodPerBodyZones`).
+  `excludeGearsFromProtocol` remplace après coup les exercices dont l'équipement manque.
+
 ## Conséquence pour Flowmo
 
-Le moteur de `js/engine.js` est une **reconstruction plausible**, pas l'algorithme
-d'origine. Il reprend les entrées observées : priorités issues du test et des sports,
-filtre d'équipement, durée cible, intensité. Pour se rapprocher du modèle observé, il
-faudrait :
-- produire `{ exercise, time }` avec des variantes plus faciles, plus dures et de
-  remplacement pour chaque exercice ;
-- ajouter les zones exclues par activité ;
-- ajouter l'option de remplacement des exercices avec mur.
+Le moteur de `js/engine.js` (`generateProtocolNew`) est une **reconstruction
+plausible**, pas l'algorithme d'origine. Il reprend les règles observées en section 5 :
+catégories et durées, créneaux d'une minute, filtre post-WOD, priorités du test hors
+post-WOD, rotation de l'entretien, remplacement d'équipement (`excludeGears`). Les tests
+sont dans `test/engine.test.mjs` (lancer `node --test experiments/mobility-pwa/test/*.test.mjs`).
+
+Reste à faire pour se rapprocher du modèle observé :
+- variantes plus faciles et plus dures par exercice (`scaleup`, `scaledown`) ;
+- zones exclues par activité (`excludedFocuses`) ;
+- poids par muscle (`targetarea`) à la place des zones simples.
