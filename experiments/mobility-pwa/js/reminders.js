@@ -25,7 +25,7 @@ export function startReminderLoop() {
 async function notify(title, body) {
   if (!("Notification" in window) || Notification.permission !== "granted") return toast(`⏰ ${title}`);
   const reg = await navigator.serviceWorker?.getRegistration();
-  if (reg) reg.showNotification(title, { body, icon: "./icon.svg", tag: "reminder", data: { url: "#/daily" } });
+  if (reg) reg.showNotification(title, { body, icon: "./icon.svg", tag: "reminder", data: { url: "#/flow" } });
   else new Notification(title, { body });
 }
 
