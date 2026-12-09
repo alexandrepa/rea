@@ -378,6 +378,7 @@ export function generateProtocol(opts) {
     zones: opts.zones ?? [],
     priorities: focusPriorities(),
     equipment,
+    noWall: !!opts.noWall,
     intensity: opts.intensity ?? 2,
     seed: opts.seed,
     counter: opts.counter,
