@@ -39,13 +39,9 @@ mutation GenerateProtocolV5($protoData: ProtoInputV5) {
   à la fois le choix des exercices, leur ordre et la durée de chacun.
 - Le bundle ne contient aucune logique de sélection locale ni de génération hors ligne.
   Une recherche de `offline…` et `generateLocal…` ne donne rien.
-- Les 17 opérations GraphQL présentes dans le bundle :
-  `ConnectStrava`, `CreateMobilityResultV5`, `CreatePersonalProtocol`,
-  `DeletePersonalProtocol`, `DismissLevelSuggestion`, `GenerateProtocolV5`,
-  `ResetMobilityResultV5`, `SetLevelSuggestionOptOut`, `SignUpUser`,
-  `UpdatePersonalProtocolsOrder`, `UpdateSubscribedPersonalProtocolsOrder`,
-  `FindAffiliate`, `GetDuplicatePremiumDetails`, `GetMe`, `GetSubProgData`,
-  `GetWodMoves`, `StravaStatus`.
+- Le bundle 5.13 contient 65 opérations GraphQL nommées (le rapport 5.11.4 en compte
+  62). Une première lecture de la table de chaînes n'en avait relevé que 17 : la liste
+  complète et celles qui touchent au choix des exercices sont en section 8.
 
 ### Attributs d'un exercice renvoyés par le serveur
 
@@ -353,6 +349,62 @@ course) pour l'écran de choix, avec une recherche.
 Non repris : les listes de WOD de référence (modules 1648 à 1650), qui associent un
 nom de WOD à ses mouvements.
 
+## 8. Recoupement avec l'analyse 5.11.4 (rapport « GOWOD Reverse Engineering »)
+
+Une analyse antérieure de la 5.11.4, faite avec un désassembleur Hermes, a été
+comparée à ces notes, puis chaque point a été revérifié dans le bundle 5.13.
+
+**Confirmé** : génération sur le serveur, réponse `{ exercise, time }`, champs de
+l'exercice (`scaleup`, `scaledown`, `backup`, `backupDailyWithTools`, `gears`, `grip`,
+`isTheragun`…), remplacement du matériel par un appel séparé.
+
+**Corrigé** : il n'y a pas 17 opérations mais 65 en 5.13. Celles qui comptent pour
+le choix des exercices (**observé**) :
+
+| Opération | Ce qu'elle dit du fonctionnement |
+|---|---|
+| `GenerateProtocolV5(ProtoInputV5)` | génère la séance |
+| `ExcludeGearsFromProtocolV5(ProtoExcludeGearsInputV5)` | remplace après coup les exercices dont le matériel manque, renvoie la liste `{ exercise, time }` |
+| `ValidateProtocolV5(ValidateProtoInputV5)` | marque une séance comme faite (`validated`) |
+| `AddScaledExercise` / `RemoveScaledExercise(exerciseId)` | liste d'exercices « facilités » **par utilisateur** ; renvoie le profil |
+| `GetLastProtocolByTypeAndSport(type, sportKey)` | dernière séance d'un type pour un sport |
+| `GetProtocols(limit, from)` | historique (`type`, `validated`, `specificArea`, `customFlowType`, `essentialCategory`) |
+| `getSportsConfigurations` / `GetSportConfiguration` | `activitiesChoice` → `excludedFocuses`, poste sur le terrain, programme |
+| `listPrograms` / `GetSubProgData` | programmes et sous-programmes |
+| `CreateRecommendation` (5.13 seulement) | planning de la semaine : par date `type`, `duration`, `kind`, `zones`, `sport`, `deload`, `obligatoire` ; config `sport_primary/secondary`, `level`, `goal_primary/secondary`, `weak_points`, `training_sports` par jour, `home_days`. Erreurs `RECO_NOT_ENOUGH_HOME_DAYS`, `RECO_INVALID_WEAK_POINTS`… |
+
+Une séance enregistrée (`GetLastProtocolByTypeAndSport`, **observé**) porte : `type`,
+`validated`, `timeAllowed`, `excludedGears`, `specificArea`, `bodyZones`,
+`customFlowType`, `exercises { exerciseId timeSpent scaled }` et
+`sports { sportKey metadata { focus moves activities subProgId eventWodName } }`.
+
+**Test V5** (**observé**, `MobilityResultV5Fragment` et `MobilityLevelFragment`) : dix
+tests nommés, huit avec gauche et droite (`the_compass`, `the_freeze_test`,
+`the_wizard`, `the_lotus`, `the_shield`, `standing_forward_bend_test`, `knee_to_wall`,
+`rotation_test`) et deux sans côté (`the_wall_squat`, `vsit_test`). Les réponses sont des
+positions illustrées (`the_compass_left_0` à `_14`, `vsit_test_0` à `_6`…), certaines
+mesurées au téléphone (boussole, inclinaison). Le niveau a deux parties : `byExercise`
+et `byFocus` sur **six** zones, thorax compris, chacune avec `score` et `flag`. Le calcul
+du score et les seuils des drapeaux ne sont pas dans le bundle (**inconnu**).
+
+**Ce qui contredit nos choix** :
+- Le résultat 2.0.5 n'avait que cinq zones ; le V5 mesure aussi le **thorax**. Flowmo
+  garde le questionnaire 2.0.5 (seul barème disponible), donc le thorax reste estimé à
+  partir des autres zones.
+- La rotation de l'entretien n'était pas branchée : l'écran quotidien passait une graine
+  du jour et le compteur n'avançait jamais. Elle avance maintenant à chaque séance
+  d'entretien terminée.
+
+**Repris dans Flowmo** (`js/engine.js`) :
+- `generateProtocol` renvoie un enregistrement au format 5.x (`type`, `timeAllowed`,
+  `excludedGears`, `bodyZones`, `sports[].metadata`, `validated`, `scaled` par exercice).
+- `validateProtocol` (appelé à la fin d'une séance) : historique local et compteur
+  d'entretien 1 → 66.
+- `lastProtocolByTypeAndSport`, `addScaledExercise`, `removeScaledExercise`.
+
+**Pas repris** : variantes facilitées réelles (le catalogue 2.0.5 n'a pas de
+`scaledown`), planning `CreateRecommendation`, zones exclues par activité.
+
 ## Conséquence pour Flowmo
 
 Le moteur de `js/engine.js` (`generateProtocolNew`) est une **reconstruction
@@ -366,6 +418,8 @@ exactement) et la répartition du temps (`sessionShares`). Le test de Flowmo don
 seul score par zone : il ne peut pas reproduire les scores par sport du serveur.
 
 Reste à faire pour se rapprocher du modèle observé :
-- variantes plus faciles et plus dures par exercice (`scaleup`, `scaledown`) ;
+- variantes plus faciles et plus dures par exercice (`scaleup`, `scaledown`) : le
+  drapeau `scaled` est déjà stocké, il manque les variantes elles-mêmes ;
+- planning de la semaine (`CreateRecommendation`, section 8) ;
 - zones exclues par activité (`excludedFocuses`) ;
 - poids par muscle (`targetarea`) à la place des zones simples.

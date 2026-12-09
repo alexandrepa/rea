@@ -11,6 +11,12 @@ const DEFAULT = () => ({
   challenge: null,
   trophies: [],
   reminders: [],
+  // Server-side state of the original app, kept on the device here:
+  // maintenanceCounter (2.0.5), scaledExercises (5.x AddScaledExercise) and the
+  // generated protocols (5.x GetProtocols / GetLastProtocolByTypeAndSport).
+  counter: 1,
+  scaledExercises: [],
+  history: [],
   settings: { voice: false, sound: true, haptics: true, prepSec: 5, transitionSec: 5 },
   seen: {},
 });
@@ -380,11 +386,19 @@ const KIND_TO_CATEGORY = { activate: "prewod", recover: "postwod", daily: "entre
 
 /**
  * Build a protocol for the app.
- * opts: { kind: "daily"|"activate"|"recover"|"zones" or category, minutes, intensity, movements?, zones?, equipment?, seed? }
+ * opts: { kind: "daily"|"activate"|"recover"|"zones" or category, minutes, intensity, movements?, zones?, equipment?, seed?, sport? }
+ *
+ * The record follows the protocol of the 5.x app (GetLastProtocolByTypeAndSport):
+ * type, timeAllowed, excludedGears, bodyZones, sports[].metadata, validated, and
+ * per exercise its time and whether it is served scaled. `items` stays for the screens.
  */
 export function generateProtocol(opts) {
   const category = CATEGORIES[opts.kind] ? opts.kind : KIND_TO_CATEGORY[opts.kind] ?? "entretien";
   const equipment = opts.equipment ?? state.profile.equipment;
+  // Maintenance rotates on the counter of validated sessions (2.0.5): the same
+  // seed gives another session once the previous one is done.
+  const counter = category === "entretien" ? opts.counter ?? state.counter ?? 1 : undefined;
+  const seed = opts.seed != null && counter != null ? opts.seed + counter * 7919 : opts.seed;
   const list = generateProtocolNew({
     category,
     minutes: opts.minutes,
@@ -393,19 +407,72 @@ export function generateProtocol(opts) {
     priorities: focusPriorities(),
     equipment,
     intensity: opts.intensity ?? 2,
-    seed: opts.seed,
-    counter: opts.counter,
+    seed,
+    counter,
+    scaled: state.scaledExercises ?? [],
   });
   return {
     id: uid(),
     kind: opts.kind,
     category,
+    type: KIND_TO_TYPE[category],
     title: opts.title ?? defaultTitle(opts),
-    items: list.map(({ exercise, time }) => ({ exId: exercise.id, sec: time })),
+    items: list.map(({ exercise, time, scaled }) => ({ exId: exercise.id, sec: time, ...(scaled ? { scaled: true } : {}) })),
     intensity: opts.intensity ?? 2,
     minutes: opts.minutes,
+    timeAllowed: opts.minutes,
     zones: opts.zones ?? [],
+    bodyZones: opts.zones ?? [],
+    excludedGears: Object.keys(TOOLS).filter((t) => !equipment.includes(t)),
+    sports: opts.sport ? [{ sportKey: opts.sport, metadata: { focus: mobilityFocus(), moves: opts.movements ?? [] } }] : [],
+    counter,
+    validated: false,
   };
+}
+
+// Protocol types of the 5.x app (Activate / Recover / Daily).
+const KIND_TO_TYPE = { prewod: "activate", postwod: "recover", entretien: "daily" };
+
+// ---------- Scaled exercises (5.x AddScaledExercise / RemoveScaledExercise) ----------
+// The user marks an exercise as too hard; later protocols serve it scaled.
+// The 2.0.5 catalogue has no easier variant: only the flag is kept for now.
+export const isScaled = (exId) => (state.scaledExercises ?? []).includes(exId);
+export function addScaledExercise(exId) {
+  update((s) => (s.scaledExercises = [...new Set([...(s.scaledExercises ?? []), exId])]));
+}
+export function removeScaledExercise(exId) {
+  update((s) => (s.scaledExercises = (s.scaledExercises ?? []).filter((id) => id !== exId)));
+}
+
+// ---------- Validation and history (5.x ValidateProtocolV5, GetProtocols) ----------
+const HISTORY_SIZE = 100;
+export const nextCounter = (c) => (c >= MAINTENANCE_ROTATION ? 1 : c + 1);
+
+// A finished protocol is validated: kept in the history and, for maintenance,
+// the rotation counter moves on (1..66, as maintenanceCounter in 2.0.5).
+export function validateProtocol(protocol) {
+  if (!protocol?.items) return;
+  update((s) => {
+    const rec = {
+      id: protocol.id ?? uid(),
+      createdAt: Date.now(),
+      type: protocol.type ?? KIND_TO_TYPE[protocol.category] ?? protocol.kind,
+      validated: true,
+      timeAllowed: protocol.timeAllowed ?? protocol.minutes,
+      excludedGears: protocol.excludedGears ?? [],
+      bodyZones: protocol.bodyZones ?? protocol.zones ?? [],
+      exercises: protocol.items.map((it) => ({ exerciseId: it.exId, timeSpent: it.sec, scaled: !!it.scaled })),
+      sports: protocol.sports ?? [],
+    };
+    s.history = [...(s.history ?? []), rec].slice(-HISTORY_SIZE);
+    if (protocol.category === "entretien") s.counter = nextCounter(s.counter ?? 1);
+  });
+}
+
+// Last protocol of a type, optionally for one sport (GetLastProtocolByTypeAndSport).
+export function lastProtocolByTypeAndSport(type, sportKey = null) {
+  const list = (state.history ?? []).filter((p) => p.type === type && (!sportKey || p.sports.some((x) => x.sportKey === sportKey)));
+  return list.at(-1) ?? null;
 }
 
 function defaultTitle(o) {
@@ -454,6 +521,7 @@ function mulberry(seed) {
 export function logSession(protocol, seconds) {
   const before = totalHours();
   update((s) => s.sessions.push({ date: Date.now(), sec: Math.round(seconds), kind: protocol.kind, title: protocol.title, zones: [...new Set(protocol.items.flatMap((i) => exById(i.exId)?.zones ?? []))] }));
+  if (protocol.category) validateProtocol(protocol);
   const after = totalHours();
   const medal = MEDALS.find((m) => before < m && after >= m) ?? null;
   const challenge = updateChallenge();

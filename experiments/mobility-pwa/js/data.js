@@ -60,7 +60,9 @@ export const TOOLS = {
   barre: { label: "Barre", icon: "━" },
 };
 
-// The six focus areas of the engine. The mobility test measures five of them (not the thorax).
+// The six focus areas of the engine, the six of MobilityLevel.byFocus in 5.x
+// (shoulders, overhead, hips, postchain, ankles, thorax). The 2.0.5 questionnaire
+// used by Flowmo measures five of them: the thorax needs the 5.x rotation_test.
 export const FOCUS = {
   chevilles: { label: "Chevilles", short: "Chev." },
   hanches: { label: "Hanches", short: "Hanch." },
