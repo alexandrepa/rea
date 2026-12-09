@@ -292,7 +292,7 @@ Le moteur de `js/engine.js` (`generateProtocolNew`) est une **reconstruction
 plausible**, pas l'algorithme d'origine. Il reprend les règles observées en section 5 :
 catégories et durées, créneaux d'une minute, filtre post-WOD, priorités du test hors
 post-WOD, rotation de l'entretien, remplacement d'équipement (`excludeGears`). Les tests
-sont dans `test/engine.test.mjs` (lancer `node --test experiments/mobility-pwa/test/*.test.mjs`).
+sont dans `tests/engine.test.mjs` (lancer `node --test experiments/mobility-pwa/tests/*.test.mjs`).
 
 Reste à faire pour se rapprocher du modèle observé :
 - variantes plus faciles et plus dures par exercice (`scaleup`, `scaledown`) ;

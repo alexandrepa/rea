@@ -1,4 +1,4 @@
-// Run with: node --test experiments/mobility-pwa/test/
+// Run with: node --test experiments/mobility-pwa/tests/
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { generateProtocolNew, listSeconds, workSeconds, excludeGears, CATEGORIES, allowedIn, hasGear } from "../js/engine.js";
