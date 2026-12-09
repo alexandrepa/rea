@@ -1,0 +1,275 @@
+# Notes de rétro-ingénierie — choix des exercices
+
+Analyse statique de l'XAPK GOWOD **5.13.0** (`eu.gowod`, versionCode 600000034).
+Le paquet a été fourni dans le commit `0df7a52ed` de `main`.
+
+Légende :
+- **Observé** : présent tel quel dans le paquet.
+- **Déduit** : conclusion tirée d'indices indirects.
+- **Inconnu** : non visible depuis l'APK.
+
+## Méthode
+
+- L'app est faite avec Expo et React Native. Le JavaScript est compilé en bytecode
+  Hermes v98, dans `assets/index.android.bundle` (12,3 Mo).
+- La table de chaînes du bytecode a été extraite par lecture brute : ASCII et UTF-16.
+  On y trouve les requêtes GraphQL complètes (Apollo `gql`), les clés i18n et les
+  textes de l'interface.
+- Le bytecode n'a pas été décompilé : l'installation d'un décompilateur tiers a été
+  bloquée par l'environnement. On voit donc *quelles* données circulent, pas les
+  fonctions qui les traitent.
+
+## 1. La génération des protocoles est faite sur le serveur
+
+**Observé.** Une seule requête sert à générer un protocole :
+
+```graphql
+mutation GenerateProtocolV5($protoData: ProtoInputV5) {
+  generateProtocolV5(protoData: $protoData) {
+    exercise {
+      id isScalable name unilateral impact type idTheragunG4 gears zones new
+      isTheragun grip scaleup scaledown area backup backupDailyWithTools
+    }
+    time
+  }
+}
+```
+
+- Le serveur renvoie une **liste ordonnée de paires `{ exercise, time }`**. Il fixe donc
+  à la fois le choix des exercices, leur ordre et la durée de chacun.
+- Le bundle ne contient aucune logique de sélection locale ni de génération hors ligne.
+  Une recherche de `offline…` et `generateLocal…` ne donne rien.
+- Les 17 opérations GraphQL présentes dans le bundle :
+  `ConnectStrava`, `CreateMobilityResultV5`, `CreatePersonalProtocol`,
+  `DeletePersonalProtocol`, `DismissLevelSuggestion`, `GenerateProtocolV5`,
+  `ResetMobilityResultV5`, `SetLevelSuggestionOptOut`, `SignUpUser`,
+  `UpdatePersonalProtocolsOrder`, `UpdateSubscribedPersonalProtocolsOrder`,
+  `FindAffiliate`, `GetDuplicatePremiumDetails`, `GetMe`, `GetSubProgData`,
+  `GetWodMoves`, `StravaStatus`.
+
+### Attributs d'un exercice renvoyés par le serveur
+
+| Champ | Interprétation (déduite) |
+|---|---|
+| `zones`, `area`, `type` | zones ciblées, région du corps, type (mobilité, activation, massage…) |
+| `gears` | équipement requis |
+| `unilateral` | exercice à faire de chaque côté |
+| `impact`, `grip` | contraintes : impact, préhension |
+| `isScalable`, `scaleup`, `scaledown` | variantes plus dures ou plus faciles du même exercice |
+| `backup`, `backupDailyWithTools` | exercice de remplacement, par exemple quand l'équipement manque |
+| `isTheragun`, `idTheragunG4` | auto-massage au pistolet de massage (Theragun G4) |
+| `new` | badge « nouveau » |
+
+## 2. Données qui alimentent probablement le choix
+
+### Résultat du test de mobilité (observé, stocké sur le serveur)
+
+```graphql
+fragment MobilityResultFragment on MobilityResult {
+  id
+  responses { id archetype name unilateral coeff
+              responses { points left right } response { points left right } }
+  score priority1 priority2 percentage userId createdAt
+  priorities { shoulders { percentage } overhead { percentage } hips { percentage }
+               postchain { percentage } ankles { percentage } }
+}
+```
+
+- Chaque réponse du test porte un `archetype`, un **coefficient** et des points
+  gauche/droite. Le score global est vraisemblablement une somme pondérée (**déduit**).
+- `priority1` et `priority2` forment le « Focus de mobilité ».
+- `priorities.*.percentage` correspond aux « X % de vos protocoles » affichés pour
+  5 zones. Le thorax n'en fait pas partie (**observé**).
+
+### Règles par sport (observé, renvoyées par le serveur)
+
+```graphql
+fragment SportCommonPropsFragment on Sport {
+  key index
+  activitiesChoice { multipleChoice activitiesAndExcludedFocuses { activity excludedFocuses } }
+  surfacesChoice   { multipleChoice activitiesAndExcludedFocuses { activity excludedFocuses } }
+  activityName activateDurations recoverDurations essentialEnabled essentialCategory
+  level { ...MobilityLevelFragment }
+}
+```
+
+- Pour chaque activité ou surface d'un sport, une liste de **zones exclues**
+  (`excludedFocuses`).
+- Chaque sport a ses durées proposées pour l'Activation et la Récupération, ainsi
+  qu'un flow « Essentiel » associé.
+- `level` : niveau de mobilité par sport. Des messages de debug du type « Your
+  weakness for this sport is negative » laissent penser à un écart entre l'exigence
+  du sport et le score de l'utilisateur (**déduit**).
+
+### Mouvements de l'entraînement (observé)
+
+- `GetWodMoves` renvoie `moves { id name }` ainsi que des listes `benchmarks`, `opens`
+  et `girls`. Ce sont des séances de référence avec leurs mouvements.
+- Texte de l'app : « Your Recover protocol takes into account your workout movements.
+  Please add movements. »
+
+### Contenu probable de `protoData` (déduit)
+
+La définition de `ProtoInputV5` n'est pas dans le bundle. Les noms de variables
+trouvés à proximité de la requête suggèrent les champs suivants :
+`timeAllowed`, `dailyTime`, `essentialTime`, `dailyIntensity`, `availableGears`,
+`selectedActivities`, `selectedMovements`, `excludedFocuses`,
+`activityRecoverOptionValues`, `protoByChallengeGoal`, `durationThreshold`.
+
+## 3. Adaptations visibles dans l'app
+
+- **Exercices avec mur** (observé) : la clé `equipment_without-wall-keep-wall-exercises`
+  et les textes « Remplacer tous les exercices avec mur par des équivalents » /
+  « Remplace les exercices avec mur par des alternatives sans mur équivalentes ».
+- **Suggestions de niveau** (observé) : `DismissLevelSuggestion` et
+  `SetLevelSuggestionOptOut` (paramètre `RecoSuggestionDirection`), avec les textes
+  « Vous en faites plus que votre niveau » et « Ne plus suggérer ».
+- **Intensité Calme / Standard / Dynamique** (déduit) : probablement appliquée via
+  `scaleup` / `scaledown`.
+- **Inconnu** : la pondération entre priorités, sport, équipement et durée, et le
+  calcul du temps par exercice. Tout cela se passe sur le serveur.
+
+## 4. Anciennes versions (Uptodown)
+
+Pour vérifier si la sélection se faisait dans l'app auparavant, il faut comparer avec
+d'anciens paquets. Le nom `GenerateProtocolV5` suggère des versions V1 à V4 de cette
+requête, mais leur emplacement (client ou serveur) n'est pas établi.
+
+- La liste est accessible : `https://gowod.fr.uptodown.com/android/versions`, plus la
+  pagination `…/android/apps/1343532/versions/{page}` (JSON, pages 1 à 5).
+- 61 versions sont disponibles, de la 1.7.0 à la 6.0.0.
+- Le **téléchargement est protégé par Cloudflare Turnstile**. Il n'a pas été contourné :
+  les fichiers doivent être récupérés manuellement dans un navigateur.
+
+Versions prioritaires à analyser :
+
+| Version | ID Uptodown | Type | Pourquoi |
+|---|---|---|---|
+| 1.7.0 | 1065935263 | apk | plus ancienne disponible |
+| 3.3.4 | 79960258 | apk | dernière 3.x |
+| 4.4.4 | 123166554 | apk | début de la 4.x |
+| 4.23.1 | 1063280302 | xapk | dernière 4.x avant la 5.0.0 |
+| 5.0.0 | 1066787234 | xapk | première 5.x |
+
+Les dates d'Uptodown sont des dates de mise en ligne sur le site, pas des dates de
+sortie. Plusieurs anciennes versions ont été ajoutées après coup.
+
+<details><summary>Liste complète (version — ID Uptodown — type)</summary>
+
+```
+5.13.0   1249888307  xapk
+5.12.1   1246949961  xapk
+5.12.0   1237186443  xapk
+6.0.0    1229277297  apk
+5.11.4   1219318469  xapk
+5.11.3   1218437632  xapk
+5.11.0   1198056659  xapk
+5.10.3   1195873707  xapk
+5.10.2   1187557792  xapk
+5.10.1   1185137922  xapk
+5.10.0   1181463942  xapk
+5.9.1    1182370105  xapk
+5.8.5    1175652506  xapk
+5.8.3    1172344600  xapk
+5.8.2    1172375771  xapk
+5.8.1    1164721933  xapk
+5.8.0    1165564743  xapk
+5.7.0    1162727103  xapk
+5.6.2    1161838407  xapk
+5.6.1    1156166658  xapk
+5.6.0    1152958671  xapk
+5.5.8    1152157710  xapk
+5.5.7    1150998300  xapk
+5.5.6    1148277281  xapk
+5.5.5    1146192935  xapk
+5.5.4    1145149865  xapk
+5.5.3    1144833671  xapk
+5.5.2    1145391449  xapk
+5.5.1    1143423117  xapk
+5.5.0    1140560772  xapk
+5.4.4    1140108628  xapk
+5.4.3    1138743104  xapk
+5.4.2    1135598756  xapk
+5.4.1    1134292741  xapk
+5.4.0    1133704057  xapk
+5.3.1    1127293373  xapk
+5.3.0    1139521521  xapk
+5.2.8    1122036009  xapk
+5.2.7    1117099315  xapk
+5.2.6    1123534544  xapk
+5.2.5    1144364106  xapk
+5.2.4    1108780586  xapk
+5.2.3    1185330374  xapk
+5.2.2    1106523633  xapk
+5.2.2    1100508327  xapk
+5.2.1    1099558639  xapk
+5.2.0    1098357523  xapk
+5.1.8    1096389564  xapk
+5.1.7    1092456935  xapk
+5.1.6    1087910752  xapk
+5.1.5    1119539024  xapk
+5.1.4    1120921338  xapk
+5.1.3    1120386489  xapk
+5.1.2    1084019907  xapk
+5.1.1    1157241599  xapk
+5.1.0    1121149932  xapk
+5.0.5    1120712859  xapk
+5.0.4    1077584642  xapk
+5.0.3    1073715595  xapk
+5.0.2    1090945205  xapk
+5.0.1    1069416644  xapk
+5.0.0    1066787234  xapk
+4.23.1   1063280302  xapk
+4.23.0   1163772389  xapk
+4.23.0   1123235606  xapk
+4.22.0   1058167466  xapk
+4.20.4   1023288304  apk
+4.20.1   1013178292  apk
+4.18.4   1000736814  apk
+4.18.3   1022278321  apk
+4.18.1   1137377201  apk
+4.17.0   122531042   apk
+4.15.3   114755589   apk
+4.12.2   1094754361  apk
+4.11.2   1229699832  apk
+4.11.1   1029554399  apk
+4.10.3   106859848   apk
+4.10.2   114608966   apk
+4.7.0    1088395106  apk
+4.6.1    1062597759  apk
+4.5.2    92552756    apk
+4.4.4    123166554   apk
+3.3.4    79960258    apk
+3.2.9    42587297    apk
+3.1.4    54325893    apk
+3.1.3    56368385    apk
+3.1.2    29589124    apk
+3.1.1    24645226    apk
+3.1.0    27668997    apk
+3.0.7    20622728    apk
+3.0.6    22555618    apk
+3.0.4    23497646    apk
+2.8.0    15199403    apk
+2.0.6    33581587    apk
+2.0.5    13643864    apk
+2.0.4    33569192    apk
+1.7.0    1065935263  apk
+```
+</details>
+
+Pour chaque version, la vérification portera sur trois points :
+1. une requête de génération (`GenerateProtocol…`) ou, à l'inverse, du code de
+   sélection local avec un catalogue d'exercices embarqué ;
+2. un calcul du score du test fait sur l'appareil ;
+3. le format du code : bundle JS lisible, Hermes ou Java/Kotlin.
+
+## Conséquence pour Flowmo
+
+Le moteur de `js/engine.js` est une **reconstruction plausible**, pas l'algorithme
+d'origine. Il reprend les entrées observées : priorités issues du test et des sports,
+filtre d'équipement, durée cible, intensité. Pour se rapprocher du modèle observé, il
+faudrait :
+- produire `{ exercise, time }` avec des variantes plus faciles, plus dures et de
+  remplacement pour chaque exercice ;
+- ajouter les zones exclues par activité ;
+- ajouter l'option de remplacement des exercices avec mur.

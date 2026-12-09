@@ -80,3 +80,5 @@ Elles sont aussi détectées en direct dans l'app, à l'écran `#/pwa`.
 Les règles de score du test (angles mesurés → %), la projection à 30 jours et
 l'algorithme de sélection des exercices sont des **inventions plausibles**. Ils ne
 reproduisent pas les algorithmes d'origine, qui n'ont pas été analysés.
+
+Analyse détaillée du choix des exercices et des anciennes versions : [RESEARCH.md](RESEARCH.md).
