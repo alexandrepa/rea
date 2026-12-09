@@ -167,7 +167,7 @@ function home() {
         <span class="badge accent">Quotidien</span>
         <h2 style="font-size:24px">Votre flow du jour</h2>
         <div class="small" style="opacity:.85">${main.length ? `Adapté à ${esc(main.join(" & "))}` : "Adapté à votre profil"}${test ? ` · Focus : ${E.mobilityFocus().map((f) => FOCUS[f].label).join(", ")}` : ""}</div>
-        <div class="row" style="margin-top:12px"><span class="badge">⏱ ${st.settings.dailyMinutes ?? 10} min</span></div>
+        <div class="row" style="margin-top:12px"><span class="badge">⏱ ${dailyMinutes()} min</span></div>
       </div>
     </div>
     <div class="section"><div class="row between"><h2>Autour de l'entraînement</h2></div>
@@ -204,18 +204,31 @@ function challengeCard(ch) {
 }
 
 // ---------- Daily flow ----------
+// Saved daily duration, snapped to the offered ones (older saves used 5-30 min).
+function dailyMinutes() {
+  const durations = E.CATEGORIES.entretien.durations;
+  const saved = E.S().settings.dailyMinutes ?? durations[0];
+  return durations.reduce((b, m) => (Math.abs(m - saved) < Math.abs(b - saved) ? m : b));
+}
+
 function daily() {
   const st = E.S();
-  const minutes = st.settings.dailyMinutes ?? 10;
+  // Same choices as the original daily flow: time (8 / 15 / 22 min) and equipment.
+  // The 2.0.5 catalogue has no level and no wall tag, so neither is offered here.
+  const durations = E.CATEGORIES.entretien.durations;
+  const minutes = dailyMinutes();
+  const equipment = st.settings.dailyEquipment ?? st.profile.equipment;
   const seed = Number(new Date().toISOString().slice(0, 10).replaceAll("-", "")) + minutes * 7 + (memory.dailyShuffle ?? 0);
-  const p = E.generateProtocol({ kind: "daily", minutes, seed, title: "Votre flow du jour" });
+  const p = E.generateProtocol({ kind: "daily", minutes, equipment, seed, title: "Votre flow du jour" });
   memory.protocols.daily = p;
   protocolView(p, {
     id: "daily",
     header: `<div class="card col" style="margin-top:14px">
-      <div class="small muted">Durée</div><div class="seg">${DURATIONS.map((m) => `<button class="${m === minutes ? "on" : ""}" data-a="dmin" data-v="${m}">${m} min</button>`).join("")}</div></div>`,
+      <div class="small muted">Votre temps disponible</div><div class="seg">${durations.map((m) => `<button class="${m === minutes ? "on" : ""}" data-a="dmin" data-v="${m}">${m} min</button>`).join("")}</div>
+      <div class="small muted">Votre équipement</div><div class="chips">${Object.entries(TOOLS).map(([k, v]) => `<button class="chip ${equipment.includes(k) ? "on" : ""}" data-a="dgear" data-id="${k}">${v.icon} ${esc(v.label)}</button>`).join("")}</div></div>`,
     extra: {
       dmin: (el) => { E.update((s) => (s.settings.dailyMinutes = Number(el.dataset.v))); daily(); },
+      dgear: (el) => { E.update((s) => { const g = [...(s.settings.dailyEquipment ?? s.profile.equipment)]; toggle(g, el.dataset.id); s.settings.dailyEquipment = g; }); daily(); },
     },
     onShuffle: () => { memory.dailyShuffle = (memory.dailyShuffle ?? 0) + 1; daily(); },
   });
