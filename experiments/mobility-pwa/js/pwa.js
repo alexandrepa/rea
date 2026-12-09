@@ -7,8 +7,8 @@ export function pwaScreen(root) {
   const caps = [
     ["Installation écran d'accueil", standalone ? "ok" : "partial", standalone ? "Installée" : ios ? "Partager → Sur l'écran d'accueil" : "Menu du navigateur → Installer", "Store natif"],
     ["Hors-ligne (service worker)", "serviceWorker" in navigator ? "ok" : "ko", "Cache de l'app shell", "Natif"],
-    ["Capteur d'orientation", "DeviceOrientationEvent" in window ? (typeof DeviceOrientationEvent.requestPermission === "function" ? "partial" : "ok") : "ko", typeof DeviceOrientationEvent?.requestPermission === "function" ? "Permission requise à chaque session (iOS)" : "deviceorientation", "Test de mobilité"],
-    ["Boussole absolue", "ondeviceorientationabsolute" in window || ios ? "partial" : "ko", "Disponible selon l'appareil ; sinon orientation relative", "Test de rotation"],
+    ["Capteur d'orientation", "DeviceOrientationEvent" in window ? (typeof DeviceOrientationEvent.requestPermission === "function" ? "partial" : "ok") : "ko", typeof DeviceOrientationEvent?.requestPermission === "function" ? "Permission requise à chaque session (iOS)" : "deviceorientation", "Non utilisé : le test est un questionnaire"],
+    ["Boussole absolue", "ondeviceorientationabsolute" in window || ios ? "partial" : "ko", "Disponible selon l'appareil ; sinon orientation relative", "Non utilisé : le test est un questionnaire"],
     ["Écran toujours allumé", "wakeLock" in navigator ? "ok" : "ko", "Screen Wake Lock API", "Lecteur"],
     ["Vibrations", "vibrate" in navigator ? "ok" : "ko", ios ? "Non supporté par Safari" : "navigator.vibrate", "Retours haptiques"],
     ["Synthèse vocale", "speechSynthesis" in window ? "ok" : "ko", "Voix du système", "Coach vocal"],
