@@ -1,4 +1,4 @@
-import { EXERCISES, FOCUS, ZONES, sportById, exById, MOVEMENTS, CLASSIC_FLOWS, MEDALS } from "./data.js";
+import { EXERCISES, FOCUS, ZONES, TOOLS, sportById, exById, movementById, CLASSIC_FLOWS, MEDALS } from "./data.js";
 
 // ---------- Persistence (localStorage, single document) ----------
 const KEY = "flowmo.v1";
@@ -24,8 +24,20 @@ export function load() {
   } catch {
     state = DEFAULT();
   }
+  if (migrateCatalogue(state)) save();
   return state;
 }
+// The catalogue was replaced (old ids and equipment keys no longer exist):
+// keep what still matches and drop the rest instead of crashing on it.
+const OLD_EQUIP = { band: "elastique", roller: "rouleau", ball: "balle" };
+function migrateCatalogue(st) {
+  const before = JSON.stringify([st.profile.equipment, st.favorites, st.protocols]);
+  st.profile.equipment = [...new Set((st.profile.equipment ?? []).map((k) => OLD_EQUIP[k] ?? k).filter((k) => TOOLS[k]))];
+  st.favorites = (st.favorites ?? []).filter((id) => exById(id));
+  for (const p of st.protocols ?? []) p.items = (p.items ?? []).filter((it) => exById(it.exId));
+  return JSON.stringify([st.profile.equipment, st.favorites, st.protocols]) !== before;
+}
+
 export const S = () => state;
 export function save() {
   localStorage.setItem(KEY, JSON.stringify(state));
@@ -112,8 +124,9 @@ export function mobilityFocus() {
 // - Pre-WOD is offered as 10 / 15 min but holds 8 / 12 one-minute slots; the
 //   rest of the time is transitions. Post-WOD is 8 / 12 min, Maintenance 8 / 15 / 22.
 // - Outside maintenance every exercise lasts 1 min, on each side if unilateral.
-// - Post-WOD uses only exercises flagged post-WOD: self-massage and passive
-//   stretches, never activation. Pre-WOD may use everything.
+// - Each exercise of the catalogue carries the 2.0.5 flags « avant séance »
+//   (preWOD) and « après séance » (postWOD): pre-WOD keeps the first, post-WOD
+//   the second. Maintenance may use everything.
 // - Pre-WOD and maintenance take the test priorities into account; post-WOD
 //   follows the workout movements only.
 // - Maintenance rotates through a counter (1..66) so that consecutive sessions differ.
@@ -164,17 +177,18 @@ export function workSeconds(category, minutes) {
   return minutes * 60;
 }
 
-// Post-WOD only keeps calm work: massage and level 1-2 static stretches.
+// The catalogue flags say where an exercise fits (2.0.5: preWOD / postWOD).
 export function allowedIn(category, ex) {
   if (!CATEGORIES[category].kinds.includes(ex.kind)) return false;
-  if (category === "postwod" && ex.kind === "mob" && ex.lvl > 2) return false;
+  if (category === "prewod") return ex.pre;
+  if (category === "postwod") return ex.post;
   return true;
 }
 
-export function hasGear(ex, equipment = [], { noWall = false } = {}) {
-  if (!ex.equip) return true;
-  if (ex.equip === "wall") return !noWall;
-  return equipment.includes(ex.equip);
+// Every tool the exercise needs must be at hand. The 2.0.5 catalogue does not
+// tag the wall, so noWall has nothing to filter for now.
+export function hasGear(ex, equipment = []) {
+  return ex.tools.every((t) => equipment.includes(t));
 }
 
 /**
@@ -189,7 +203,7 @@ export function targetWeights({ category, movements = [], priorities = null, zon
   if (zones.length) {
     for (const z of zones) if (z in w) w[z] = 1;
   } else if (c.movements && movements.length) {
-    for (const id of movements) for (const z of MOVEMENTS.find((m) => m.id === id)?.zones ?? []) w[z] += 1;
+    for (const z of movementZones(movements, { repeat: true })) w[z] += 1;
     const max = Math.max(...Object.values(w));
     for (const z of ZONE_ORDER) w[z] /= max || 1;
   }
@@ -378,7 +392,6 @@ export function generateProtocol(opts) {
     zones: opts.zones ?? [],
     priorities: focusPriorities(),
     equipment,
-    noWall: !!opts.noWall,
     intensity: opts.intensity ?? 2,
     seed: opts.seed,
     counter: opts.counter,
@@ -399,6 +412,12 @@ function defaultTitle(o) {
   return { daily: "Votre flow du jour", activate: "Activation", recover: "Récupération", zones: "Par zones du corps", prewod: "Pré-WOD", postwod: "Post-WOD", entretien: "Entretien" }[o.kind] ?? "Protocole";
 }
 
+// Zones loaded by workout movements; repeat keeps one entry per movement and zone.
+export function movementZones(ids, { repeat = false } = {}) {
+  const all = ids.flatMap((id) => movementById(id)?.zones ?? []);
+  return repeat ? all : [...new Set(all)];
+}
+
 export function protocolFromMovements(movementIds, minutes, kind) {
   return generateProtocol({ kind, minutes, movements: movementIds });
 }
@@ -409,7 +428,7 @@ export function classicProtocol(id) {
 }
 
 export const protocolSeconds = (p) => p.items.reduce((acc, it) => acc + (exById(it.exId)?.side ? it.sec * 2 : it.sec), 0);
-export const protocolEquipment = (p) => [...new Set(p.items.map((it) => exById(it.exId)?.equip).filter(Boolean))];
+export const protocolEquipment = (p) => [...new Set(p.items.flatMap((it) => exById(it.exId)?.tools ?? []))];
 
 export function shuffle(arr, seed = Date.now()) {
   const r = mulberry(seed);
