@@ -142,3 +142,54 @@ test("scaled exercises are flagged", () => {
   assert.equal(s.find((x) => x.exercise.id === id).scaled, true);
   assert.equal(s.filter((x) => x.scaled).length, 1);
 });
+
+// ---------- State kept on the device (5.x protocol record, 2.0.5 counter) ----------
+function freshState() {
+  const store = new Map();
+  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+  return E.load();
+}
+import * as E from "../js/engine.js";
+
+test("a validated maintenance moves the rotation counter and changes the next daily flow", () => {
+  freshState();
+  const a = E.generateProtocol({ kind: "daily", minutes: 15, equipment: [], seed: 20261209 });
+  const same = E.generateProtocol({ kind: "daily", minutes: 15, equipment: [], seed: 20261209 });
+  assert.deepEqual(a.items, same.items);
+  assert.equal(a.type, "daily");
+  assert.equal(a.validated, false);
+  assert.deepEqual(a.excludedGears.sort(), ["balle", "barre", "elastique", "rouleau"]);
+  E.logSession(a, 900);
+  assert.equal(E.S().counter, 2);
+  const b = E.generateProtocol({ kind: "daily", minutes: 15, equipment: [], seed: 20261209 });
+  assert.notDeepEqual(a.items.map((i) => i.exId), b.items.map((i) => i.exId));
+  const last = E.lastProtocolByTypeAndSport("daily");
+  assert.equal(last.id, a.id);
+  assert.ok(last.validated);
+  assert.equal(last.exercises.reduce((t, x) => t + x.timeSpent, 0) > 0, true);
+});
+
+test("the counter wraps after 66 sessions; other types leave it alone", () => {
+  assert.equal(E.nextCounter(66), 1);
+  assert.equal(E.nextCounter(1), 2);
+  freshState();
+  const p = E.generateProtocol({ kind: "activate", minutes: 10, movements: ["23"], equipment: ["elastique"], sport: "crossfit" });
+  assert.equal(p.type, "activate");
+  E.validateProtocol(p);
+  assert.equal(E.S().counter, 1);
+  assert.equal(E.lastProtocolByTypeAndSport("activate", "crossfit").id, p.id);
+  assert.equal(E.lastProtocolByTypeAndSport("activate", "running"), null);
+});
+
+test("scaled exercises are served with the scaled flag", () => {
+  freshState();
+  const p = E.generateProtocol({ kind: "daily", minutes: 22, equipment: ["balle", "rouleau", "elastique"], seed: 5 });
+  const id = p.items[0].exId;
+  E.addScaledExercise(id);
+  assert.ok(E.isScaled(id));
+  const again = E.generateProtocol({ kind: "daily", minutes: 22, equipment: ["balle", "rouleau", "elastique"], seed: 5 });
+  assert.equal(again.items.find((i) => i.exId === id)?.scaled, true);
+  assert.ok(again.items.filter((i) => i.exId !== id).every((i) => !i.scaled));
+  E.removeScaledExercise(id);
+  assert.ok(!E.isScaled(id));
+});
